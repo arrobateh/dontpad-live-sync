@@ -1,0 +1,22 @@
+# Segurança
+
+## Estado do produto
+
+O projeto está em fundação. A extensão ainda não implementa publicação; não trate a PoC como produto pronto. Não envie segredos, credenciais, dados pessoais ou material confidencial a páginas Dontpad.
+
+## Riscos conhecidos
+
+- A API observada não é uma API pública oficial documentada e pode mudar.
+- A Fase 0 observou HTTP 429 ao testar uma página distinta; não contorne limites, WAF ou CAPTCHA.
+- Quem conhece a URL pode ler, editar ou apagar conteúdo; não há histórico/recuperação identificados.
+- O serviço registra IPs e URLs segundo a pesquisa documentada.
+
+## Reportar vulnerabilidade
+
+Não abra issue pública com detalhes exploráveis ou dados sensíveis. Contate os mantenedores privadamente pelo canal de segurança configurado para o repositório; até que esse canal esteja publicado, solicite encaminhamento privado aos mantenedores do projeto. Inclua versão/commit, passos mínimos de reprodução e impacto, sem anexar credenciais ou conteúdo real.
+
+Não há prazo de resposta ou política de divulgação coordenada formal estabelecidos neste estágio.
+
+## Salvaguardas de arquitetura
+
+As condições C1–C6 da [ADR-0001](docs/adr/0001-dontpad-integration.md) são mandatórias para futura habilitação de tráfego: suspensão em 429, sem bypass; bootstrap/conflito; pinning e scanner bloqueante; canonicalização e sem redirects; limite serializado/logs sanitizados; governança e User-Agent honesto.

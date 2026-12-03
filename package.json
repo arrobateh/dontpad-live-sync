@@ -1,0 +1,174 @@
+{
+  "name": "dontpad-live-sync",
+  "displayName": "%extension.displayName%",
+  "description": "%extension.description%",
+  "version": "0.0.2",
+  "license": "MIT",
+  "main": "./dist/extension.js",
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "activationEvents": [],
+  "contributes": {
+    "commands": [
+      {
+        "command": "dontpadLiveSync.start",
+        "title": "%command.start.title%"
+      },
+      {
+        "command": "dontpadLiveSync.stop",
+        "title": "%command.stop.title%"
+      },
+      {
+        "command": "dontpadLiveSync.pause",
+        "title": "%command.pause.title%"
+      },
+      {
+        "command": "dontpadLiveSync.resume",
+        "title": "%command.resume.title%"
+      },
+      {
+        "command": "dontpadLiveSync.syncNow",
+        "title": "%command.syncNow.title%"
+      },
+      {
+        "command": "dontpadLiveSync.setTarget",
+        "title": "%command.setTarget.title%"
+      },
+      {
+        "command": "dontpadLiveSync.changeDocument",
+        "title": "%command.changeDocument.title%"
+      },
+      {
+        "command": "dontpadLiveSync.copyLink",
+        "title": "%command.copyLink.title%"
+      },
+      {
+        "command": "dontpadLiveSync.openPage",
+        "title": "%command.openPage.title%"
+      },
+      {
+        "command": "dontpadLiveSync.showStatus",
+        "title": "%command.showStatus.title%"
+      },
+      {
+        "command": "dontpadLiveSync.showLogs",
+        "title": "%command.showLogs.title%"
+      },
+      {
+        "command": "dontpadLiveSync.reset",
+        "title": "%command.reset.title%"
+      }
+    ],
+    "configuration": {
+      "title": "%configuration.title%",
+      "properties": {
+        "dontpadLiveSync.provider": {
+          "type": "string",
+          "enum": [
+            "dontpad"
+          ],
+          "enumDescriptions": [
+            "%configuration.provider.enum.dontpad%"
+          ],
+          "default": "dontpad",
+          "description": "%configuration.provider.description%"
+        },
+        "dontpadLiveSync.targetBaseUrl": {
+          "type": "string",
+          "enum": [
+            "https://dontpad.com/",
+            "https://www.dontpad.com/"
+          ],
+          "enumDescriptions": [
+            "%configuration.targetBaseUrl.enum.dontpad%",
+            "%configuration.targetBaseUrl.enum.www%"
+          ],
+          "default": "https://dontpad.com/",
+          "description": "%configuration.targetBaseUrl.description%"
+        },
+        "dontpadLiveSync.targetPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "%configuration.targetPath.description%"
+        },
+        "dontpadLiveSync.syncIntervalMs": {
+          "type": "number",
+          "default": 10000,
+          "minimum": 5500,
+          "description": "%configuration.syncIntervalMs.description%"
+        },
+        "dontpadLiveSync.debounceMs": {
+          "type": "number",
+          "default": 1500,
+          "minimum": 200,
+          "description": "%configuration.debounceMs.description%"
+        },
+        "dontpadLiveSync.maxWaitMs": {
+          "type": "number",
+          "default": 15000,
+          "minimum": 5500,
+          "description": "%configuration.maxWaitMs.description%"
+        },
+        "dontpadLiveSync.requestTimeoutMs": {
+          "type": "number",
+          "default": 10000,
+          "minimum": 1000,
+          "maximum": 30000,
+          "description": "%configuration.requestTimeoutMs.description%"
+        },
+        "dontpadLiveSync.maxDocumentSizeKB": {
+          "type": "number",
+          "default": 64,
+          "minimum": 1,
+          "maximum": 64,
+          "description": "%configuration.maxDocumentSizeKB.description%"
+        },
+        "dontpadLiveSync.secretDetection": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "%configuration.secretDetection.description%"
+        },
+        "dontpadLiveSync.logLevel": {
+          "type": "string",
+          "enum": [
+            "error",
+            "warn",
+            "info",
+            "debug"
+          ],
+          "enumDescriptions": [
+            "%configuration.logLevel.enum.error%",
+            "%configuration.logLevel.enum.warn%",
+            "%configuration.logLevel.enum.info%",
+            "%configuration.logLevel.enum.debug%"
+          ],
+          "default": "info",
+          "description": "%configuration.logLevel.description%"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "format:check": "prettier --check .",
+    "test": "vitest run",
+    "test:unit": "vitest run tests/unit",
+    "verify": "npm run lint && npm run typecheck && npm run test:unit && npm run build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.11",
+    "@types/vscode": "^1.146.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "prettier": "^3.10.2",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.74.0",
+    "vitest": "^5.1.2"
+  }
+}

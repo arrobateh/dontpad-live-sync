@@ -1,0 +1,203 @@
+import { InvalidTargetError, UnauthorizedEndpointError } from '../errors';
+
+export interface EndpointPreset {
+  readonly id: string;
+  readonly label: string;
+  readonly baseUrl: string;
+  readonly providerId: string;
+  readonly isDefault?: boolean;
+}
+
+export interface TargetInput {
+  baseUrl: string;
+  pagePath: string;
+}
+
+export interface ValidatedTarget {
+  readonly providerId: string;
+  readonly baseUrl: string;
+  readonly pagePath: string;
+  readonly canonicalUrl: string;
+  readonly maskedPath: string;
+}
+
+export const MASKED_PATH_PLACEHOLDER = '***';
+
+export const DEFAULT_DONTPAD_BASE_URL = 'https://dontpad.com/';
+
+export const DONTPAD_ALLOWED_BASE_URLS = [
+  'https://dontpad.com/',
+  'https://www.dontpad.com/',
+] as const;
+
+export const DONTPAD_ENDPOINT_PRESETS: readonly EndpointPreset[] = [
+  {
+    id: 'dontpad',
+    label: 'Dontpad',
+    baseUrl: DEFAULT_DONTPAD_BASE_URL,
+    providerId: 'dontpad',
+    isDefault: true,
+  },
+  {
+    id: 'dontpad-www',
+    label: 'Dontpad (www)',
+    baseUrl: 'https://www.dontpad.com/',
+    providerId: 'dontpad',
+  },
+];
+
+function hasControlCharacters(value: string): boolean {
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function maskPath(path: string): string {
+  const characters = Array.from(path);
+  if (characters.length <= 6) return MASKED_PATH_PLACEHOLDER;
+  return `${characters.slice(0, 3).join('')}***${characters.slice(-3).join('')}`;
+}
+
+/**
+ * Compõe `baseUrl` + `pagePath` e valida o destino de forma defensiva,
+ * sem qualquer requisição de rede.
+ */
+export function composeAndValidateTarget(
+  input: TargetInput,
+  allowedBaseUrls: readonly string[],
+  providerId: string,
+): ValidatedTarget {
+  const baseUrl = validateBaseUrl(input.baseUrl, allowedBaseUrls);
+  const pagePath = validatePagePath(input.pagePath);
+
+  return {
+    providerId,
+    baseUrl,
+    pagePath,
+    canonicalUrl: `${baseUrl}${pagePath}`,
+    maskedPath: maskPath(pagePath),
+  };
+}
+
+function validateBaseUrl(raw: string, allowedBaseUrls: readonly string[]): string {
+  if (raw.trim() === '') {
+    throw new InvalidTargetError('A URL base não pode ser vazia.');
+  }
+  if (hasControlCharacters(raw)) {
+    throw new InvalidTargetError('A URL base contém caracteres de controle.');
+  }
+  if (raw.includes('?') || raw.includes('#')) {
+    throw new InvalidTargetError('Query string e fragmento não são permitidos na URL base.');
+  }
+  assertNoExplicitPort(raw);
+
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new InvalidTargetError('A URL base é inválida.');
+  }
+
+  if (parsed.protocol !== 'https:') {
+    throw new InvalidTargetError('A URL base deve usar HTTPS.');
+  }
+  if (parsed.username !== '' || parsed.password !== '') {
+    throw new InvalidTargetError('Credenciais embutidas não são permitidas na URL base.');
+  }
+  if (parsed.pathname !== '' && parsed.pathname !== '/') {
+    throw new InvalidTargetError('A URL base deve conter apenas a origem e a barra final.');
+  }
+
+  const normalized = `${parsed.origin}/`;
+  const isAllowed = allowedBaseUrls.some((allowedBaseUrl) => {
+    try {
+      const allowed = new URL(allowedBaseUrl);
+      return (
+        allowed.protocol === 'https:' &&
+        allowed.username === '' &&
+        allowed.password === '' &&
+        (allowed.pathname === '' || allowed.pathname === '/') &&
+        allowed.search === '' &&
+        allowed.hash === '' &&
+        `${allowed.origin}/` === normalized
+      );
+    } catch {
+      return false;
+    }
+  });
+
+  if (!isAllowed) {
+    throw new UnauthorizedEndpointError('A URL base não está na allowlist do provedor.');
+  }
+  return normalized;
+}
+
+function assertNoExplicitPort(raw: string): void {
+  const schemeEnd = raw.indexOf('://');
+  if (schemeEnd === -1) return;
+
+  const authorityStart = schemeEnd + 3;
+  const rest = raw.slice(authorityStart);
+  const authorityEnd = rest.search(/[/?#]/);
+  const authority = authorityEnd === -1 ? rest : rest.slice(0, authorityEnd);
+  const host = authority.includes('@')
+    ? authority.slice(authority.lastIndexOf('@') + 1)
+    : authority;
+
+  if (host.includes(':')) {
+    throw new InvalidTargetError('Portas explícitas não são permitidas na URL base.');
+  }
+}
+
+function validatePagePath(raw: string): string {
+  if (raw.trim() === '') {
+    throw new InvalidTargetError('O caminho da página não pode ser vazio.');
+  }
+  if (hasControlCharacters(raw)) {
+    throw new InvalidTargetError('O caminho da página contém caracteres de controle.');
+  }
+  if (raw.includes('?') || raw.includes('#')) {
+    throw new InvalidTargetError(
+      'Query string e fragmento não são permitidos no caminho da página.',
+    );
+  }
+  if (raw.includes('\\')) {
+    throw new InvalidTargetError('Barras invertidas não são permitidas no caminho da página.');
+  }
+
+  const normalized = stripEdgeSlashes(raw);
+  if (normalized === '') {
+    throw new InvalidTargetError('O caminho da página não pode ser vazio.');
+  }
+  if (normalized.includes('//')) {
+    throw new InvalidTargetError('Barras duplas internas não são permitidas no caminho da página.');
+  }
+
+  const segments = normalized.split('/');
+  if (segments.some((segment) => segment === '')) {
+    throw new InvalidTargetError('Segmentos vazios não são permitidos no caminho da página.');
+  }
+  if (segments.some((segment) => segment === '..' || segment === '.')) {
+    throw new InvalidTargetError('Segmentos de caminho relativos não são permitidos.');
+  }
+  if (segments.some(isReservedSegment)) {
+    throw new InvalidTargetError(
+      'Rotas e sufixos reservados não são permitidos no caminho da página.',
+    );
+  }
+
+  return normalized;
+}
+
+function isReservedSegment(segment: string): boolean {
+  const lowered = segment.toLowerCase();
+  return (
+    lowered === 'validate-turnstile' || lowered.startsWith('policy-') || lowered.endsWith('.json')
+  );
+}
+
+function stripEdgeSlashes(value: string): string {
+  return value.replace(/^\/+/, '').replace(/\/+$/, '');
+}

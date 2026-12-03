@@ -1,0 +1,14 @@
+.vscode/**
+.github/**
+src/**
+tests/**
+scripts/**
+docs/**
+poc/**
+node_modules/**
+tsconfig.json
+vitest.config.ts
+eslint.config.mjs
+.prettierrc
+.prettierignore
+.gitignore
