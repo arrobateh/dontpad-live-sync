@@ -140,6 +140,7 @@ export class LivePadProvider implements PublishingProvider {
         headers,
         body: JSON.stringify({
           content,
+          languageId: options.languageId ?? '',
           expectedVersion: options.lastModified,
           force: Boolean(options.force),
         }),

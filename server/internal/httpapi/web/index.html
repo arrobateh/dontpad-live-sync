@@ -1,160 +1,773 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="pt-BR" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light dark" />
+    <meta name="color-scheme" content="dark light" />
     <title>LivePad</title>
     <style nonce="{{LIVEPAD_NONCE}}">
       :root {
-        color-scheme: light;
-        --bg: #f7f8fa;
-        --panel: #fff;
-        --text: #20242b;
-        --muted: #68717d;
-        --border: #dce1e8;
-        --accent: #1769aa;
-      }
-      :root[data-theme='dark'] {
         color-scheme: dark;
-        --bg: #171a1f;
-        --panel: #20252c;
-        --text: #e8edf2;
-        --muted: #a4afbb;
-        --border: #343c46;
-        --accent: #7ab8ee;
+        --bg: #0f172a;
+        --surface: #111827;
+        --raised: #1e293b;
+        --text: #e2e8f0;
+        --muted: #9aa9bd;
+        --border: #334155;
+        --accent: #7dd3fc;
+        --keyword: #c792ea;
+        --string: #c3e88d;
+        --comment: #8492a6;
+        --number: #f78c6c;
+        --type: #82aaff;
+        --function: #ffcb6b;
+        --tag: #f07178;
+        --operator: #89ddff;
+        --gutter: #64748b;
+        --line: rgba(148, 163, 184, 0.045);
+        --font-size: 15px;
+      }
+      :root[data-theme='light'] {
+        color-scheme: light;
+        --bg: #f6f8fa;
+        --surface: #ffffff;
+        --raised: #f6f8fa;
+        --text: #1f2328;
+        --muted: #59636e;
+        --border: #d0d7de;
+        --accent: #0969da;
+        --keyword: #8250df;
+        --string: #0a3069;
+        --comment: #6e7781;
+        --number: #0550ae;
+        --type: #953800;
+        --function: #6639ba;
+        --tag: #116329;
+        --operator: #0550ae;
+        --gutter: #8c959f;
+        --line: rgba(31, 35, 40, 0.035);
       }
       * {
         box-sizing: border-box;
       }
       body {
+        min-width: 320px;
+        min-height: 100vh;
         margin: 0;
         background: var(--bg);
         color: var(--text);
         font:
-          16px/1.5 system-ui,
+          15px/1.5 system-ui,
+          -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
           sans-serif;
       }
-      header {
+      .topbar {
         position: sticky;
+        z-index: 2;
         top: 0;
         display: flex;
         align-items: center;
-        gap: 1rem;
-        padding: 0.8rem clamp(1rem, 4vw, 3rem);
-        background: var(--panel);
+        flex-wrap: wrap;
+        gap: 0.7rem 1rem;
+        padding: 0.75rem clamp(0.85rem, 3vw, 2rem);
         border-bottom: 1px solid var(--border);
+        background: var(--surface);
+        box-shadow: 0 5px 22px rgba(2, 6, 23, 0.12);
+      }
+      .identity {
+        display: flex;
+        min-width: 8rem;
+        flex: 1 1 10rem;
+        align-items: center;
+        gap: 0.65rem;
+      }
+      .brand-mark {
+        display: grid;
+        width: 2rem;
+        height: 2rem;
+        flex: 0 0 auto;
+        place-items: center;
+        border: 1px solid var(--border);
+        border-radius: 0.65rem;
+        background: var(--raised);
+        color: var(--accent);
+        font:
+          700 0.85rem/1 ui-monospace,
+          SFMono-Regular,
+          Consolas,
+          monospace;
       }
       h1 {
         overflow: hidden;
-        flex: 1;
+        min-width: 0;
         margin: 0;
-        font-size: 1rem;
-        font-weight: 600;
+        font-size: 0.95rem;
+        font-weight: 650;
         text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+      }
+      .visually-hidden {
+        position: absolute;
+        overflow: hidden;
+        width: 1px;
+        height: 1px;
+        clip: rect(0, 0, 0, 0);
         white-space: nowrap;
       }
       .status {
         display: inline-flex;
         align-items: center;
-        gap: 0.45rem;
+        gap: 0.5rem;
         color: var(--muted);
-        font-size: 0.85rem;
+        font-size: 0.82rem;
         white-space: nowrap;
       }
       .dot {
         width: 0.55rem;
         height: 0.55rem;
         border-radius: 50%;
-        background: #d28a22;
+        background: #f0ad4e;
+        box-shadow: 0 0 0 3px rgba(240, 173, 78, 0.13);
       }
       .status[data-connected='true'] .dot {
-        background: #219653;
+        background: #4ade80;
+        box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.13);
+        animation: pulse 1.8s ease-out infinite;
+      }
+      @keyframes pulse {
+        50% {
+          box-shadow: 0 0 0 6px rgba(74, 222, 128, 0);
+        }
+      }
+      button,
+      select {
+        min-height: 2.25rem;
+        border: 1px solid var(--border);
+        border-radius: 0.55rem;
+        padding: 0.35rem 0.65rem;
+        background: var(--raised);
+        color: var(--text);
+        font:
+          500 0.82rem/1.2 system-ui,
+          sans-serif;
       }
       button {
-        min-height: 2.5rem;
-        border: 1px solid var(--border);
-        border-radius: 0.45rem;
-        padding: 0.4rem 0.75rem;
-        background: var(--panel);
-        color: var(--text);
-        font: inherit;
         cursor: pointer;
       }
-      button:hover {
+      button:hover,
+      select:hover {
         border-color: var(--accent);
       }
-      button:focus-visible {
+      button:focus-visible,
+      select:focus-visible {
         outline: 3px solid var(--accent);
         outline-offset: 2px;
       }
+      #language {
+        max-width: 11.5rem;
+      }
+      .copy-button {
+        border-color: #0284c7;
+        background: #0369a1;
+        color: #fff;
+        font-weight: 650;
+      }
+      .copy-button:hover {
+        border-color: #38bdf8;
+        background: #075985;
+      }
+      .copy-button[data-copied='true'] {
+        border-color: #16a34a;
+        background: #15803d;
+      }
       main {
-        width: min(100% - 2rem, 1100px);
-        margin: 2rem auto;
+        width: min(100% - 1.5rem, 1440px);
+        margin: clamp(1rem, 3vw, 2rem) auto 1rem;
       }
-      pre {
-        min-height: 10rem;
-        overflow: auto;
-        margin: 0;
-        padding: clamp(1rem, 3vw, 2rem);
+      .editor {
+        overflow: hidden;
+        min-height: 13rem;
         border: 1px solid var(--border);
-        border-radius: 0.65rem;
-        background: var(--panel);
-        tab-size: 2;
+        border-radius: 0.85rem;
+        background: var(--surface);
+        box-shadow: 0 18px 50px rgba(2, 6, 23, 0.12);
       }
-      code {
+      .editor-head {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.65rem 1rem;
+        border-bottom: 1px solid var(--border);
+        background: var(--raised);
+        color: var(--muted);
+        font-size: 0.76rem;
+      }
+      .traffic {
+        display: flex;
+        gap: 0.32rem;
+        margin-right: 0.35rem;
+      }
+      .traffic i {
+        width: 0.55rem;
+        height: 0.55rem;
+        border-radius: 50%;
+        background: #f87171;
+      }
+      .traffic i:nth-child(2) {
+        background: #fbbf24;
+      }
+      .traffic i:nth-child(3) {
+        background: #4ade80;
+      }
+      #editorPath {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .code-scroll {
+        overflow: auto;
+        min-height: 12rem;
+        padding: 0.85rem 0;
+        scrollbar-color: var(--border) transparent;
+      }
+      #codeLines {
+        min-width: max-content;
+        color: var(--text);
         font:
-          14px/1.65 ui-monospace,
+          400 var(--font-size)/1.7 ui-monospace,
           SFMono-Regular,
+          Menlo,
+          Monaco,
           Consolas,
+          'Liberation Mono',
           monospace;
+        tab-size: 4;
+      }
+      #codeLines.wrapped {
+        min-width: 100%;
+      }
+      .code-row {
+        display: grid;
+        grid-template-columns: 3.75rem minmax(max-content, 1fr);
+        min-height: 1.7em;
+        padding-right: 1.25rem;
+      }
+      .code-row:nth-child(even) {
+        background: var(--line);
+      }
+      .line-number {
+        padding: 0 0.9rem 0 0.45rem;
+        color: var(--gutter);
+        text-align: right;
+        user-select: none;
+      }
+      .line-content {
         white-space: pre;
       }
-      @media (max-width: 600px) {
-        header {
-          flex-wrap: wrap;
+      .wrapped .code-row {
+        grid-template-columns: 3.75rem minmax(0, 1fr);
+      }
+      .wrapped .line-content {
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+      }
+      .empty-state {
+        padding: 2.5rem 1rem;
+        color: var(--muted);
+        text-align: center;
+        font:
+          500 0.95rem/1.6 system-ui,
+          sans-serif;
+      }
+      .token-keyword {
+        color: var(--keyword);
+      }
+      .token-string {
+        color: var(--string);
+      }
+      .token-comment {
+        color: var(--comment);
+        font-style: italic;
+      }
+      .token-number {
+        color: var(--number);
+      }
+      .token-type {
+        color: var(--type);
+      }
+      .token-function {
+        color: var(--function);
+      }
+      .token-tag,
+      .token-attribute {
+        color: var(--tag);
+      }
+      .token-operator {
+        color: var(--operator);
+      }
+      .token-decorator {
+        color: var(--function);
+      }
+      .footer {
+        display: flex;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.8rem 0.3rem;
+        color: var(--muted);
+        font-size: 0.77rem;
+      }
+      @media (max-width: 760px) {
+        .topbar {
           gap: 0.55rem;
         }
-        h1 {
-          flex-basis: 100%;
-          order: -1;
+        .identity {
+          flex-basis: calc(100% - 1rem);
+        }
+        .toolbar {
+          justify-content: flex-start;
+          width: 100%;
         }
         .status {
-          flex: 1;
+          margin-right: auto;
+        }
+        #language {
+          max-width: min(11rem, 45vw);
         }
         main {
-          margin-top: 1rem;
+          width: min(100% - 1rem, 1440px);
+        }
+        .code-row {
+          grid-template-columns: 3.1rem minmax(max-content, 1fr);
+        }
+        .wrapped .code-row {
+          grid-template-columns: 3.1rem minmax(0, 1fr);
+        }
+        .line-number {
+          padding-right: 0.7rem;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          scroll-behavior: auto !important;
+          animation-duration: 0.01ms !important;
+          animation-iteration-count: 1 !important;
         }
       }
     </style>
   </head>
   <body>
-    <header>
-      <h1 id="title">LivePad</h1>
-      <span class="status" id="status" role="status" aria-live="polite" data-connected="false"
-        ><span class="dot" aria-hidden="true"></span><span id="statusText">Reconectando</span></span
-      >
-      <button id="copy" type="button">Copiar código</button>
-      <button id="theme" type="button" aria-label="Alternar tema claro/escuro">Tema</button>
+    <header class="topbar">
+      <div class="identity">
+        <span class="brand-mark" aria-hidden="true">&gt;_</span>
+        <h1 id="title">LivePad</h1>
+      </div>
+      <div class="toolbar">
+        <label class="status" id="status" role="status" aria-live="polite" data-connected="false"
+          ><span class="dot" aria-hidden="true"></span
+          ><span id="statusText">Reconectando</span></label
+        >
+        <label for="language" class="visually-hidden">Linguagem do código</label>
+        <select id="language" aria-label="Linguagem do código"></select>
+        <button id="fontDown" type="button" aria-label="Diminuir tamanho da fonte">A−</button>
+        <button id="fontUp" type="button" aria-label="Aumentar tamanho da fonte">A+</button>
+        <button id="wrap" type="button" aria-pressed="false">Quebra de linha</button>
+        <button id="theme" type="button" aria-label="Alternar tema claro/escuro">Tema</button>
+        <button id="copy" class="copy-button" type="button">Copiar código</button>
+      </div>
     </header>
     <main>
-      <pre><code id="code"></code></pre>
+      <section class="editor" aria-label="Código compartilhado">
+        <div class="editor-head">
+          <span class="traffic" aria-hidden="true"><i></i><i></i><i></i></span
+          ><span id="editorPath">/</span>
+        </div>
+        <div class="code-scroll" id="codeScroll">
+          <div id="code" aria-label="Conteúdo do código"></div>
+        </div>
+      </section>
+      <footer class="footer">
+        <span id="lineCount">0 linhas</span><span id="updatedAt">Aguardando atualização</span>
+      </footer>
     </main>
     <script nonce="{{LIVEPAD_NONCE}}">
       (() => {
-        const code = document.getElementById('code');
+        const codeLines = document.getElementById('code');
         const title = document.getElementById('title');
+        const editorPath = document.getElementById('editorPath');
         const status = document.getElementById('status');
         const statusText = document.getElementById('statusText');
+        const languageSelect = document.getElementById('language');
+        const lineCount = document.getElementById('lineCount');
+        const updatedAt = document.getElementById('updatedAt');
+        const root = document.documentElement;
         const path = location.pathname.replace(/^\/+|\/+$/g, '');
-        const encodeURIPath = path.split('/').map(encodeURIComponent).join('/');
-        const endpoint = '/api/v1/pads/' + encodeURIPath;
+        const endpoint = '/api/v1/pads/' + path.split('/').map(encodeURIComponent).join('/');
+        const languageChoices = [
+          ['python', 'Python'],
+          ['sql', 'SQL'],
+          ['javascript', 'JavaScript'],
+          ['typescript', 'TypeScript'],
+          ['go', 'Go'],
+          ['java', 'Java'],
+          ['csharp', 'C#'],
+          ['c', 'C'],
+          ['cpp', 'C++'],
+          ['rust', 'Rust'],
+          ['php', 'PHP'],
+          ['json', 'JSON'],
+          ['html', 'HTML/XML'],
+          ['css', 'CSS'],
+          ['shellscript', 'Bash/Shell'],
+          ['yaml', 'YAML'],
+          ['markdown', 'Markdown'],
+          ['plaintext', 'Texto puro'],
+        ];
+        const aliases = {
+          javascriptreact: 'javascript',
+          typescriptreact: 'typescript',
+          js: 'javascript',
+          jsx: 'javascript',
+          ts: 'typescript',
+          tsx: 'typescript',
+          c_sharp: 'csharp',
+          'c++': 'cpp',
+          h: 'c',
+          hpp: 'cpp',
+          xml: 'html',
+          xhtml: 'html',
+          scss: 'css',
+          sass: 'css',
+          bash: 'shellscript',
+          sh: 'shellscript',
+          zsh: 'shellscript',
+          plaintext: 'plaintext',
+          text: 'plaintext',
+          jsonc: 'json',
+        };
+        const keywordSets = {
+          python:
+            'and as assert async await break class continue def del elif else except finally for from global if import in is lambda nonlocal not or pass raise return try while with yield match case',
+          sql: 'all alter and as asc begin by case commit constraint create cross current_date current_timestamp database default delete desc distinct drop else end escape except exists explain false fetch for foreign from full grant group having in index inner insert intersect into is join key left like limit natural not null offset on or order outer primary procedure references right rollback select set table then true union unique update use values view when where with',
+          javascript:
+            'async await break case catch class const continue debugger default delete do else export extends false finally for from function get if import in instanceof let new null of return set static super switch this throw true try typeof undefined var void while with yield',
+          typescript:
+            'abstract any as asserts async await boolean break case catch class const constructor continue declare default delete do else enum export extends false finally for from function get if implements import in infer instanceof interface is keyof let module namespace never new null number object of package private protected public readonly require return set static string super switch symbol this throw true try type typeof undefined unique unknown var void while with yield',
+          go: 'break case chan const continue default defer else fallthrough for func go goto if import interface map package range return select struct switch type var',
+          java: 'abstract assert boolean break byte case catch char class const continue default do double else enum extends final finally float for if implements import instanceof int interface long native new package private protected public return short static strictfp super switch synchronized this throw throws transient try void volatile while',
+          csharp:
+            'abstract as async await bool break byte case catch char checked class const continue decimal default delegate do double else enum event explicit extern false finally fixed float for foreach goto if implicit in int interface internal is lock long namespace new null object operator out override params private protected public readonly ref return sbyte sealed short sizeof stackalloc static string struct switch this throw true try typeof uint ulong unchecked unsafe ushort using virtual void volatile while',
+          c: 'auto break case char const continue default do double else enum extern float for goto if inline int long register restrict return short signed sizeof static struct switch typedef union unsigned void volatile while _Bool _Complex _Imaginary',
+          cpp: 'alignas alignof and asm auto bool break case catch char class const constexpr continue decltype default delete do double else enum explicit export extern false float for friend goto if inline int long namespace new noexcept not nullptr operator private protected public register return short signed sizeof static struct switch template this throw true try typedef typename union unsigned using virtual void volatile while',
+          rust: 'as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while',
+          php: 'abstract and array as break callable case catch class clone const continue declare default die do echo else elseif empty endfor endforeach endif endswitch endwhile eval exit extends final finally fn for foreach function global goto if implements include include_once instanceof insteadof interface isset list namespace new or print private protected public require require_once return static switch throw trait try unset use var while xor yield',
+          shellscript:
+            'case do done elif else esac fi for function if in select then time until while',
+          yaml: 'false no null true yes',
+        };
+        const typeWords = new Set(
+          'int float double bool boolean char string str byte bytes error object void map slice array list dict tuple set any unknown never number bigint symbol promise date'.split(
+            ' ',
+          ),
+        );
         let eventSource;
         let polling;
-        title.textContent = path || 'LivePad';
+        let content = '';
+        let receivedLanguage = 'plaintext';
+        let manualLanguage = false;
+        let language = 'plaintext';
+        let lastUpdated = 0;
+        const numberPattern = /(?:0[xX][\da-fA-F]+|0[bB][01]+|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/y;
+        const wordPattern = /[A-Za-z_$][\w$]*/y;
 
+        function safeStorageGet(key) {
+          try {
+            return localStorage.getItem(key);
+          } catch (_) {
+            return null;
+          }
+        }
+        function safeStorageSet(key, value) {
+          try {
+            localStorage.setItem(key, value);
+          } catch (_) {
+            /* Armazenamento opcional. */
+          }
+        }
+        function normalizeLanguage(value) {
+          const id = typeof value === 'string' ? value.trim().toLowerCase() : '';
+          return (
+            aliases[id] || (languageChoices.some((choice) => choice[0] === id) ? id : 'plaintext')
+          );
+        }
+        function languageLabel(id) {
+          const found = languageChoices.find((choice) => choice[0] === id);
+          return found ? found[1] : 'Texto puro';
+        }
+        const autoOption = document.createElement('option');
+        autoOption.value = 'auto';
+        languageSelect.appendChild(autoOption);
+        languageChoices.forEach(([id, label]) => {
+          const option = document.createElement('option');
+          option.value = id;
+          option.textContent = label;
+          languageSelect.appendChild(option);
+        });
+        function refreshLanguageMenu() {
+          autoOption.textContent = 'Auto (' + languageLabel(receivedLanguage) + ')';
+          languageSelect.value = manualLanguage ? language : 'auto';
+        }
+        function appendToken(parent, text, kind) {
+          if (!text) return;
+          if (!kind) {
+            parent.appendChild(document.createTextNode(text));
+            return;
+          }
+          const span = document.createElement('span');
+          span.className = 'token-' + kind;
+          span.textContent = text;
+          parent.appendChild(span);
+        }
+        function classifyWord(word, line, nextIndex, lang) {
+          if (/^(true|false|null|undefined|None|True|False|nil|NaN|Infinity)$/.test(word))
+            return 'number';
+          const words = keywordSets[lang] || '';
+          if ((' ' + words + ' ').includes(' ' + word + ' ')) return 'keyword';
+          let next = nextIndex;
+          while (next < line.length && /\s/.test(line[next])) next++;
+          if (['json', 'yaml', 'css'].includes(lang))
+            return line[next] === ':' ? 'attribute' : null;
+          if (typeWords.has(word) || /^[A-Z][A-Z0-9_]*$/.test(word)) return 'type';
+          if (/^[A-Z]/.test(word) && lang !== 'python') return 'type';
+          if (line[next] === '(') return 'function';
+          return null;
+        }
+        function appendHtmlTag(parent, line, start) {
+          let end = start + 1;
+          let quote = '';
+          while (end < line.length) {
+            const char = line[end];
+            if (quote) {
+              if (char === quote && line[end - 1] !== '\\') quote = '';
+            } else if (char === '"' || char === "'") quote = char;
+            else if (char === '>') {
+              end++;
+              break;
+            }
+            end++;
+          }
+          const tagText = line.slice(start, end);
+          const match = /^<\/?([A-Za-z][\w:.-]*)/.exec(tagText);
+          if (!match) return start;
+          appendToken(parent, tagText.slice(0, match[0].length), 'tag');
+          const rest = tagText.slice(match[0].length);
+          const attrPattern = /([\w:.-]+)(\s*=\s*)("[^"]*"|'[^']*')?/g;
+          let cursor = 0;
+          let attr;
+          while ((attr = attrPattern.exec(rest)) !== null) {
+            appendToken(parent, rest.slice(cursor, attr.index), null);
+            appendToken(parent, attr[1], 'attribute');
+            appendToken(parent, attr[2], 'operator');
+            if (attr[3]) appendToken(parent, attr[3], 'string');
+            cursor = attrPattern.lastIndex;
+          }
+          appendToken(parent, rest.slice(cursor), null);
+          return end;
+        }
+        function highlightLine(parent, line, lang, state) {
+          if (lang === 'plaintext') {
+            appendToken(parent, line, null);
+            return;
+          }
+          if (lang === 'markdown' && /^\s{0,3}(#{1,6}\s|```|~~~)/.test(line)) {
+            appendToken(parent, line, 'keyword');
+            return;
+          }
+          let i = 0;
+          while (i < line.length) {
+            if (state.htmlComment) {
+              const endComment = line.indexOf('-->', i);
+              const end = endComment < 0 ? line.length : endComment + 3;
+              appendToken(parent, line.slice(i, end), 'comment');
+              i = end;
+              if (endComment >= 0) state.htmlComment = false;
+              continue;
+            }
+            if (state.blockComment) {
+              const endComment = line.indexOf('*/', i);
+              const end = endComment < 0 ? line.length : endComment + 2;
+              appendToken(parent, line.slice(i, end), 'comment');
+              i = end;
+              if (endComment >= 0) state.blockComment = false;
+              continue;
+            }
+            if (state.multilineQuote) {
+              const endQuote = line.indexOf(state.multilineQuote, i);
+              const end = endQuote < 0 ? line.length : endQuote + state.multilineQuote.length;
+              appendToken(parent, line.slice(i, end), 'string');
+              i = end;
+              if (endQuote >= 0) state.multilineQuote = '';
+              continue;
+            }
+            if (lang === 'html' && line.startsWith('<!--', i)) {
+              state.htmlComment = true;
+              continue;
+            }
+            if (line.startsWith('/*', i)) {
+              state.blockComment = true;
+              continue;
+            }
+            if (
+              lang === 'html' &&
+              line[i] === '<' &&
+              (/[A-Za-z]/.test(line[i + 1] || '') ||
+                (line[i + 1] === '/' && /[A-Za-z]/.test(line[i + 2] || '')))
+            ) {
+              const end = appendHtmlTag(parent, line, i);
+              if (end > i) {
+                i = end;
+                continue;
+              }
+            }
+            const commentStart =
+              (line.startsWith('//', i) &&
+                !['python', 'sql', 'shellscript', 'yaml'].includes(lang)) ||
+              (line.startsWith('--', i) && lang === 'sql') ||
+              (line[i] === '#' && ['python', 'shellscript', 'yaml'].includes(lang));
+            if (commentStart) {
+              appendToken(parent, line.slice(i), 'comment');
+              break;
+            }
+            if (lang === 'python' && (line.startsWith('"""', i) || line.startsWith("'''", i))) {
+              const marker = line.slice(i, i + 3);
+              const end = line.indexOf(marker, i + 3);
+              if (end < 0) {
+                state.multilineQuote = marker;
+                appendToken(parent, line.slice(i), 'string');
+                break;
+              }
+              appendToken(parent, line.slice(i, end + 3), 'string');
+              i = end + 3;
+              continue;
+            }
+            const ch = line[i];
+            if (
+              ch === '"' ||
+              ch === "'" ||
+              (ch === '`' && ['javascript', 'typescript', 'go'].includes(lang))
+            ) {
+              let end = i + 1;
+              while (end < line.length) {
+                if (line[end] === ch && line[end - 1] !== '\\') {
+                  end++;
+                  break;
+                }
+                end++;
+              }
+              if (
+                lang === 'python' &&
+                (ch === '"' || ch === "'") &&
+                end === line.length &&
+                line[end - 1] !== ch
+              )
+                state.multilineQuote = ch;
+              appendToken(parent, line.slice(i, end), 'string');
+              i = end;
+              continue;
+            }
+            if (ch === '@') {
+              wordPattern.lastIndex = i + 1;
+              const decoratedWord = wordPattern.exec(line);
+              if (decoratedWord) {
+                const decorator = '@' + decoratedWord[0];
+                appendToken(parent, decorator, 'decorator');
+                i += decorator.length;
+                continue;
+              }
+            }
+            numberPattern.lastIndex = i;
+            const number = numberPattern.exec(line);
+            if (number) {
+              appendToken(parent, number[0], 'number');
+              i += number[0].length;
+              continue;
+            }
+            wordPattern.lastIndex = i;
+            const word = wordPattern.exec(line);
+            if (word) {
+              const nextIndex = i + word[0].length;
+              const kind = classifyWord(word[0], line, nextIndex, lang);
+              appendToken(parent, word[0], kind);
+              i = nextIndex;
+              continue;
+            }
+            if ('{}[]()=+-*/%<>!&|^~?:.;,'.includes(ch)) {
+              appendToken(parent, ch, 'operator');
+              i++;
+              continue;
+            }
+            appendToken(parent, ch, null);
+            i++;
+          }
+        }
+        function render() {
+          while (codeLines.firstChild) codeLines.removeChild(codeLines.firstChild);
+          codeLines.classList.toggle('wrapped', safeStorageGet('livepad-wrap') === 'true');
+          if (!content) {
+            const empty = document.createElement('div');
+            empty.className = 'empty-state';
+            empty.textContent = 'Aguardando o professor iniciar a transmissão...';
+            codeLines.appendChild(empty);
+            lineCount.textContent = '0 linhas';
+            return;
+          }
+          const lines = content.split('\n');
+          const state = { blockComment: false, htmlComment: false, multilineQuote: '' };
+          lines.forEach((line, index) => {
+            const row = document.createElement('div');
+            row.className = 'code-row';
+            const number = document.createElement('span');
+            number.className = 'line-number';
+            number.setAttribute('aria-hidden', 'true');
+            number.textContent = String(index + 1);
+            const code = document.createElement('span');
+            code.className = 'line-content';
+            highlightLine(code, line, language, state);
+            row.appendChild(number);
+            row.appendChild(code);
+            codeLines.appendChild(row);
+          });
+          lineCount.textContent = lines.length + (lines.length === 1 ? ' linha' : ' linhas');
+        }
+        function updateLanguage(id) {
+          receivedLanguage = normalizeLanguage(id);
+          if (!manualLanguage) language = receivedLanguage;
+          refreshLanguageMenu();
+          render();
+        }
         function apply(pad) {
-          if (pad && typeof pad.content === 'string') code.textContent = pad.content;
+          if (!pad || typeof pad.content !== 'string') return;
+          content = pad.content;
+          if (typeof pad.languageId === 'string') updateLanguage(pad.languageId);
+          else render();
+          lastUpdated = Date.now();
+          updatedAt.textContent =
+            'Atualizado às ' +
+            new Intl.DateTimeFormat('pt-BR', {
+              hour: '2-digit',
+              minute: '2-digit',
+              second: '2-digit',
+            }).format(lastUpdated);
         }
         async function fallbackRead() {
           try {
@@ -177,7 +790,7 @@
           });
           eventSource.onopen = () => {
             status.dataset.connected = 'true';
-            statusText.textContent = 'Conectado';
+            statusText.textContent = 'Ao vivo';
             if (polling) {
               clearInterval(polling);
               polling = undefined;
@@ -189,25 +802,66 @@
             if (!polling) polling = setInterval(fallbackRead, 5000);
           };
         }
+        languageSelect.addEventListener('change', () => {
+          manualLanguage = languageSelect.value !== 'auto';
+          language = manualLanguage ? normalizeLanguage(languageSelect.value) : receivedLanguage;
+          refreshLanguageMenu();
+          render();
+        });
+        document.getElementById('fontDown').addEventListener('click', () => {
+          const size = Math.max(
+            11,
+            Number.parseInt(safeStorageGet('livepad-font-size') || '15', 10) - 1,
+          );
+          root.style.setProperty('--font-size', size + 'px');
+          safeStorageSet('livepad-font-size', String(size));
+        });
+        document.getElementById('fontUp').addEventListener('click', () => {
+          const size = Math.min(
+            24,
+            Number.parseInt(safeStorageGet('livepad-font-size') || '15', 10) + 1,
+          );
+          root.style.setProperty('--font-size', size + 'px');
+          safeStorageSet('livepad-font-size', String(size));
+        });
+        document.getElementById('wrap').addEventListener('click', (event) => {
+          const enabled = !codeLines.classList.contains('wrapped');
+          codeLines.classList.toggle('wrapped', enabled);
+          event.currentTarget.setAttribute('aria-pressed', String(enabled));
+          safeStorageSet('livepad-wrap', String(enabled));
+        });
+        document.getElementById('theme').addEventListener('click', () => {
+          const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
+          root.dataset.theme = theme;
+          safeStorageSet('livepad-theme', theme);
+        });
         document.getElementById('copy').addEventListener('click', async (event) => {
           const button = event.currentTarget;
           try {
-            await navigator.clipboard.writeText(code.textContent);
+            await navigator.clipboard.writeText(content);
             button.textContent = 'Copiado!';
-            setTimeout(() => {
-              button.textContent = 'Copiar código';
-            }, 1800);
+            button.dataset.copied = 'true';
           } catch (_) {
-            button.textContent = 'Não foi possível copiar';
-            setTimeout(() => {
-              button.textContent = 'Copiar código';
-            }, 1800);
+            button.textContent = 'Falha ao copiar';
           }
+          window.setTimeout(() => {
+            button.textContent = 'Copiar código';
+            button.dataset.copied = 'false';
+          }, 1800);
         });
-        document.getElementById('theme').addEventListener('click', () => {
-          document.documentElement.dataset.theme =
-            document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-        });
+        const savedTheme = safeStorageGet('livepad-theme');
+        if (savedTheme === 'light' || savedTheme === 'dark') root.dataset.theme = savedTheme;
+        const savedSize = Number.parseInt(safeStorageGet('livepad-font-size') || '', 10);
+        if (Number.isFinite(savedSize))
+          root.style.setProperty('--font-size', Math.max(11, Math.min(24, savedSize)) + 'px');
+        const savedWrap = safeStorageGet('livepad-wrap') === 'true';
+        codeLines.classList.toggle('wrapped', savedWrap);
+        document.getElementById('wrap').setAttribute('aria-pressed', String(savedWrap));
+        const displayPath = '/' + (path || 'LivePad');
+        title.textContent = displayPath;
+        editorPath.textContent = displayPath;
+        refreshLanguageMenu();
+        render();
         connect();
       })();
     </script>

@@ -47,11 +47,12 @@ describe('LivePadProvider', () => {
     expect(result).toMatchObject({ body: 'texto', lastModified: 7, changed: true, status: 200 });
   });
 
-  it('faz PUT com Bearer token e propaga force/expectedVersion', async () => {
+  it('faz PUT com Bearer token e propaga languageId/force/expectedVersion', async () => {
     const { provider, fetchImpl } = createProvider(200, { version: 9, updatedAt: '2026-01-01' });
     const result = await provider.publish(provider.validateTarget(input), 'hello', {
       lastModified: 8,
       force: true,
+      languageId: 'python',
     });
     const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(init.method).toBe('PUT');
@@ -59,6 +60,7 @@ describe('LivePadProvider', () => {
     expect(new Headers(init.headers).get('Content-Type')).toBe('application/json;charset=UTF-8');
     expect(JSON.parse(String(init.body))).toEqual({
       content: 'hello',
+      languageId: 'python',
       expectedVersion: 8,
       force: true,
     });

@@ -64,6 +64,7 @@ export interface ReadOptions {
 export interface PublishOptions {
   readonly lastModified: number;
   readonly force: boolean;
+  readonly languageId?: string;
   readonly maxBytes?: number;
   readonly timeoutMs?: number;
   readonly signal?: AbortSignal;

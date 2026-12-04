@@ -313,6 +313,7 @@ export class SyncEngine {
         const result = await this.provider.publish(session.target, snapshot.content, {
           lastModified: session.lastModified,
           force: true,
+          languageId: session.pinnedDocument.languageId,
           signal: requestController.signal,
         });
         if (!this.isCurrent(sessionId) || requestController.signal.aborted) return;
@@ -404,6 +405,7 @@ export class SyncEngine {
       const result = await this.provider.publish(session.target, snapshot.content, {
         lastModified: session.lastModified,
         force: session.conflictPolicy === 'instructor_override',
+        languageId: session.pinnedDocument.languageId,
         signal: requestController.signal,
       });
       if (!this.isCurrent(sessionId) || requestController.signal.aborted) return;

@@ -62,7 +62,7 @@ const target: ValidatedTarget = {
 };
 const document: PinnedDocumentRef = {
   uri: 'file:///workspace/lesson.txt',
-  languageId: 'plaintext',
+  languageId: 'python',
 };
 
 class MockPublishingProvider implements PublishingProvider {
@@ -71,7 +71,7 @@ class MockPublishingProvider implements PublishingProvider {
     target: ValidatedTarget;
     options?: { lastModified?: number; signal?: AbortSignal };
   }> = [];
-  publishes: Array<{ content: string; force: boolean; at: number }> = [];
+  publishes: Array<{ content: string; force: boolean; languageId?: string; at: number }> = [];
   publishLastModified: number[] = [];
   remoteBody = '';
   remoteLastModified = 7;
@@ -114,9 +114,14 @@ class MockPublishingProvider implements PublishingProvider {
   async publish(
     _target: ValidatedTarget,
     content: string,
-    options: { force: boolean; lastModified: number },
+    options: { force: boolean; languageId?: string; lastModified: number },
   ): Promise<PublishResult> {
-    this.publishes.push({ content, force: options.force, at: this.clock.now() });
+    this.publishes.push({
+      content,
+      force: options.force,
+      languageId: options.languageId,
+      at: this.clock.now(),
+    });
     this.publishLastModified.push(options.lastModified);
     if (this.publishImpl) return this.publishImpl();
     return {
@@ -224,6 +229,7 @@ describe('SyncEngine', () => {
     }
     expect(fixture.provider.publishes).toHaveLength(1);
     expect(fixture.provider.publishes[0]?.content).toBe('v6');
+    expect(fixture.provider.publishes[0]?.languageId).toBe('python');
   });
 
   it('respeita o intervalo mínimo também em syncNow()', async () => {
@@ -282,7 +288,9 @@ describe('SyncEngine', () => {
     expect(result).toEqual({ status: 'needs_confirmation', remoteHasContent: true });
     expect(fixture.provider.publishes).toHaveLength(0);
     await fixture.engine.forceOverwriteOnce();
-    expect(fixture.provider.publishes).toEqual([{ content: 'local', force: true, at: 0 }]);
+    expect(fixture.provider.publishes).toEqual([
+      { content: 'local', force: true, languageId: 'python', at: 0 },
+    ]);
     expect(fixture.engine.session?.lastModified).toBe(8);
     fixture.engine.handleDocumentChange(document.uri, 'later edit', 2);
     await fixture.clock.advance(10000);
