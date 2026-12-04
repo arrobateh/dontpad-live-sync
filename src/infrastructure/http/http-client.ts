@@ -74,6 +74,14 @@ export class HttpClient {
     return this.request(url, { ...init, method: 'POST' }, options, responseToText);
   }
 
+  putText(
+    url: string,
+    init: Omit<RequestInit, 'method' | 'signal' | 'redirect'>,
+    options: HttpRequestOptions = {},
+  ): Promise<HttpTextResponse> {
+    return this.request(url, { ...init, method: 'PUT' }, options, responseToText);
+  }
+
   private async request<T>(
     url: string,
     init: RequestInit,

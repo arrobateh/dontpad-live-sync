@@ -1,4 +1,9 @@
-import { DEFAULT_DONTPAD_BASE_URL, DONTPAD_ALLOWED_BASE_URLS } from './target';
+import {
+  DEFAULT_DONTPAD_BASE_URL,
+  DEFAULT_LIVEPAD_BASE_URL,
+  DONTPAD_ALLOWED_BASE_URLS,
+  composeAndValidateCustomHttpsTarget,
+} from './target';
 
 export type LogLevel = 'error' | 'warn' | 'info' | 'debug';
 
@@ -16,7 +21,7 @@ export const MAX_DOCUMENT_SIZE_KB = 64;
 export const DEFAULT_MAX_DOCUMENT_SIZE_KB = 64;
 
 export interface ExtensionConfig {
-  readonly provider: string;
+  readonly provider: 'livepad' | 'dontpad';
   readonly targetBaseUrl: string;
   readonly targetPath: string;
   readonly syncIntervalMs: number;
@@ -29,8 +34,8 @@ export interface ExtensionConfig {
 }
 
 const DEFAULT_EXTENSION_CONFIG: ExtensionConfig = {
-  provider: 'dontpad',
-  targetBaseUrl: DEFAULT_DONTPAD_BASE_URL,
+  provider: 'livepad',
+  targetBaseUrl: DEFAULT_LIVEPAD_BASE_URL,
   targetPath: '',
   syncIntervalMs: DEFAULT_SYNC_INTERVAL_MS,
   debounceMs: DEFAULT_DEBOUNCE_MS,
@@ -47,17 +52,32 @@ function finiteNumberOr(value: number | undefined, fallback: number): number {
 
 /** Normaliza valores externos de configuração para limites seguros em runtime. */
 export function clampExtensionConfig(raw: Partial<ExtensionConfig>): ExtensionConfig {
-  const targetBaseUrl = DONTPAD_ALLOWED_BASE_URLS.includes(
-    raw.targetBaseUrl as (typeof DONTPAD_ALLOWED_BASE_URLS)[number],
-  )
-    ? (raw.targetBaseUrl as string)
-    : DEFAULT_DONTPAD_BASE_URL;
+  const provider: ExtensionConfig['provider'] = raw.provider === 'dontpad' ? 'dontpad' : 'livepad';
+  let targetBaseUrl = provider === 'dontpad' ? DEFAULT_DONTPAD_BASE_URL : DEFAULT_LIVEPAD_BASE_URL;
+  if (provider === 'dontpad') {
+    if (
+      DONTPAD_ALLOWED_BASE_URLS.includes(
+        raw.targetBaseUrl as (typeof DONTPAD_ALLOWED_BASE_URLS)[number],
+      )
+    ) {
+      targetBaseUrl = raw.targetBaseUrl as string;
+    }
+  } else if (typeof raw.targetBaseUrl === 'string') {
+    try {
+      targetBaseUrl = composeAndValidateCustomHttpsTarget(
+        { baseUrl: raw.targetBaseUrl, pagePath: 'config-validation' },
+        'livepad',
+      ).baseUrl;
+    } catch {
+      targetBaseUrl = DEFAULT_LIVEPAD_BASE_URL;
+    }
+  }
   const logLevel: LogLevel = ['error', 'warn', 'info', 'debug'].includes(raw.logLevel ?? '')
     ? (raw.logLevel as LogLevel)
     : DEFAULT_EXTENSION_CONFIG.logLevel;
 
   return {
-    provider: typeof raw.provider === 'string' ? raw.provider : DEFAULT_EXTENSION_CONFIG.provider,
+    provider,
     targetBaseUrl,
     targetPath: typeof raw.targetPath === 'string' ? raw.targetPath : '',
     syncIntervalMs: Math.max(

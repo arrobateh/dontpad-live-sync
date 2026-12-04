@@ -69,6 +69,10 @@
         "title": "%command.setTarget.title%"
       },
       {
+        "command": "dontpadLiveSync.setToken",
+        "title": "%command.setToken.title%"
+      },
+      {
         "command": "dontpadLiveSync.changeDocument",
         "title": "%command.changeDocument.title%"
       },
@@ -99,25 +103,19 @@
         "dontpadLiveSync.provider": {
           "type": "string",
           "enum": [
+            "livepad",
             "dontpad"
           ],
           "enumDescriptions": [
+            "%configuration.provider.enum.livepad%",
             "%configuration.provider.enum.dontpad%"
           ],
-          "default": "dontpad",
+          "default": "livepad",
           "description": "%configuration.provider.description%"
         },
         "dontpadLiveSync.targetBaseUrl": {
           "type": "string",
-          "enum": [
-            "https://dontpad.com/",
-            "https://www.dontpad.com/"
-          ],
-          "enumDescriptions": [
-            "%configuration.targetBaseUrl.enum.dontpad%",
-            "%configuration.targetBaseUrl.enum.www%"
-          ],
-          "default": "https://dontpad.com/",
+          "default": "https://pad.xuxaserver.live/",
           "description": "%configuration.targetBaseUrl.description%"
         },
         "dontpadLiveSync.syncIntervalMs": {

@@ -4,6 +4,8 @@ import { PrivacyGuardService } from './application/services/privacy-guard';
 import { HttpClient } from './infrastructure/http/http-client';
 import { SanitizedLogger } from './infrastructure/logging/sanitized-logger';
 import { DontpadProvider } from './infrastructure/providers/dontpad/dontpad-provider';
+import { LivePadProvider } from './infrastructure/providers/livepad/livepad-provider';
+import { ProviderRegistry } from './infrastructure/providers/provider-registry';
 import { CommandRegistry } from './presentation/vscode/commands/command-registry';
 import { DocumentListener } from './presentation/vscode/listeners/document-listener';
 import { messages } from './presentation/vscode/i18n/messages';
@@ -19,7 +21,13 @@ export function activate(context: vscode.ExtensionContext): void {
   const config = settings.getConfig();
   const logger = new SanitizedLogger(config.logLevel, (line) => output.appendLine(line));
   const httpClient = new HttpClient({ timeoutMs: config.requestTimeoutMs });
-  const provider = new DontpadProvider({ httpClient });
+  const provider = new ProviderRegistry([
+    new DontpadProvider({ httpClient }),
+    new LivePadProvider({
+      httpClient,
+      getWriteToken: async () => await context.secrets.get('dontpadLiveSync.livepadWriteToken'),
+    }),
+  ]);
   const privacyGuard = new PrivacyGuardService({
     maxBytes: config.maxDocumentSizeKB * 1024,
     secretDetection: config.secretDetection,

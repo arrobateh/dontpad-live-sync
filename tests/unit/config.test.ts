@@ -7,7 +7,7 @@ import {
   DEFAULT_REQUEST_TIMEOUT_MS,
   DEFAULT_SYNC_INTERVAL_MS,
 } from '../../src/domain/types/config';
-import { DEFAULT_DONTPAD_BASE_URL } from '../../src/domain/types/target';
+import { DEFAULT_DONTPAD_BASE_URL, DEFAULT_LIVEPAD_BASE_URL } from '../../src/domain/types/target';
 
 describe('clampExtensionConfig', () => {
   it('aplica limites inferiores a intervalos e debounce', () => {
@@ -34,6 +34,7 @@ describe('clampExtensionConfig', () => {
       syncIntervalMs: Number.NaN,
       debounceMs: Number.POSITIVE_INFINITY,
       requestTimeoutMs: Number.NaN,
+      provider: 'dontpad',
       targetBaseUrl: 'https://example.com/',
     });
 
@@ -44,8 +45,25 @@ describe('clampExtensionConfig', () => {
     expect(config.targetBaseUrl).toBe(DEFAULT_DONTPAD_BASE_URL);
   });
 
+  it('usa LivePad como padrão e aceita apenas origens HTTPS públicas para LivePad', () => {
+    expect(clampExtensionConfig({}).targetBaseUrl).toBe(DEFAULT_LIVEPAD_BASE_URL);
+    expect(
+      clampExtensionConfig({
+        provider: 'livepad',
+        targetBaseUrl: 'https://pads.example.org/',
+      }).targetBaseUrl,
+    ).toBe('https://pads.example.org/');
+    expect(
+      clampExtensionConfig({
+        provider: 'livepad',
+        targetBaseUrl: 'http://pads.example.org/',
+      }).targetBaseUrl,
+    ).toBe(DEFAULT_LIVEPAD_BASE_URL);
+  });
+
   it('preserva uma base da allowlist e valores dentro dos limites', () => {
     const config = clampExtensionConfig({
+      provider: 'dontpad',
       targetBaseUrl: 'https://www.dontpad.com/',
       syncIntervalMs: 8000,
       debounceMs: 500,

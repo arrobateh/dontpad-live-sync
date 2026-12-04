@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>LivePad</title>
+    <style nonce="{{LIVEPAD_NONCE}}">
+      :root {
+        color-scheme: light;
+        --bg: #f7f8fa;
+        --panel: #fff;
+        --text: #20242b;
+        --muted: #68717d;
+        --border: #dce1e8;
+        --accent: #1769aa;
+      }
+      :root[data-theme='dark'] {
+        color-scheme: dark;
+        --bg: #171a1f;
+        --panel: #20252c;
+        --text: #e8edf2;
+        --muted: #a4afbb;
+        --border: #343c46;
+        --accent: #7ab8ee;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          16px/1.5 system-ui,
+          sans-serif;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        padding: 0.8rem clamp(1rem, 4vw, 3rem);
+        background: var(--panel);
+        border-bottom: 1px solid var(--border);
+      }
+      h1 {
+        overflow: hidden;
+        flex: 1;
+        margin: 0;
+        font-size: 1rem;
+        font-weight: 600;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .status {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        color: var(--muted);
+        font-size: 0.85rem;
+        white-space: nowrap;
+      }
+      .dot {
+        width: 0.55rem;
+        height: 0.55rem;
+        border-radius: 50%;
+        background: #d28a22;
+      }
+      .status[data-connected='true'] .dot {
+        background: #219653;
+      }
+      button {
+        min-height: 2.5rem;
+        border: 1px solid var(--border);
+        border-radius: 0.45rem;
+        padding: 0.4rem 0.75rem;
+        background: var(--panel);
+        color: var(--text);
+        font: inherit;
+        cursor: pointer;
+      }
+      button:hover {
+        border-color: var(--accent);
+      }
+      button:focus-visible {
+        outline: 3px solid var(--accent);
+        outline-offset: 2px;
+      }
+      main {
+        width: min(100% - 2rem, 1100px);
+        margin: 2rem auto;
+      }
+      pre {
+        min-height: 10rem;
+        overflow: auto;
+        margin: 0;
+        padding: clamp(1rem, 3vw, 2rem);
+        border: 1px solid var(--border);
+        border-radius: 0.65rem;
+        background: var(--panel);
+        tab-size: 2;
+      }
+      code {
+        font:
+          14px/1.65 ui-monospace,
+          SFMono-Regular,
+          Consolas,
+          monospace;
+        white-space: pre;
+      }
+      @media (max-width: 600px) {
+        header {
+          flex-wrap: wrap;
+          gap: 0.55rem;
+        }
+        h1 {
+          flex-basis: 100%;
+          order: -1;
+        }
+        .status {
+          flex: 1;
+        }
+        main {
+          margin-top: 1rem;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1 id="title">LivePad</h1>
+      <span class="status" id="status" role="status" aria-live="polite" data-connected="false"
+        ><span class="dot" aria-hidden="true"></span><span id="statusText">Reconectando</span></span
+      >
+      <button id="copy" type="button">Copiar código</button>
+      <button id="theme" type="button" aria-label="Alternar tema claro/escuro">Tema</button>
+    </header>
+    <main>
+      <pre><code id="code"></code></pre>
+    </main>
+    <script nonce="{{LIVEPAD_NONCE}}">
+      (() => {
+        const code = document.getElementById('code');
+        const title = document.getElementById('title');
+        const status = document.getElementById('status');
+        const statusText = document.getElementById('statusText');
+        const path = location.pathname.replace(/^\/+|\/+$/g, '');
+        const encodeURIPath = path.split('/').map(encodeURIComponent).join('/');
+        const endpoint = '/api/v1/pads/' + encodeURIPath;
+        let eventSource;
+        let polling;
+        title.textContent = path || 'LivePad';
+
+        function apply(pad) {
+          if (pad && typeof pad.content === 'string') code.textContent = pad.content;
+        }
+        async function fallbackRead() {
+          try {
+            const response = await fetch(endpoint, { headers: { Accept: 'application/json' } });
+            if (response.ok) apply(await response.json());
+          } catch (_) {
+            /* A próxima reconexão tentará novamente. */
+          }
+        }
+        function connect() {
+          if (!path) return;
+          fallbackRead();
+          eventSource = new EventSource(endpoint + '/events');
+          eventSource.addEventListener('pad', (event) => {
+            try {
+              apply(JSON.parse(event.data));
+            } catch (_) {
+              /* Ignora evento inválido. */
+            }
+          });
+          eventSource.onopen = () => {
+            status.dataset.connected = 'true';
+            statusText.textContent = 'Conectado';
+            if (polling) {
+              clearInterval(polling);
+              polling = undefined;
+            }
+          };
+          eventSource.onerror = () => {
+            status.dataset.connected = 'false';
+            statusText.textContent = 'Reconectando';
+            if (!polling) polling = setInterval(fallbackRead, 5000);
+          };
+        }
+        document.getElementById('copy').addEventListener('click', async (event) => {
+          const button = event.currentTarget;
+          try {
+            await navigator.clipboard.writeText(code.textContent);
+            button.textContent = 'Copiado!';
+            setTimeout(() => {
+              button.textContent = 'Copiar código';
+            }, 1800);
+          } catch (_) {
+            button.textContent = 'Não foi possível copiar';
+            setTimeout(() => {
+              button.textContent = 'Copiar código';
+            }, 1800);
+          }
+        });
+        document.getElementById('theme').addEventListener('click', () => {
+          document.documentElement.dataset.theme =
+            document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+        });
+        connect();
+      })();
+    </script>
+  </body>
+</html>
