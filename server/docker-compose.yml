@@ -1,0 +1,26 @@
+services:
+  livepad:
+    build:
+      context: .
+    image: livepad-server:latest
+    restart: unless-stopped
+    environment:
+      LIVEPAD_ADDR: ':8080'
+      LIVEPAD_DATA_DIR: /data
+      LIVEPAD_MAX_BYTES: '65536'
+      LIVEPAD_PAD_TTL: 240h
+      LIVEPAD_MAX_PADS: '2000'
+      LIVEPAD_MAX_MEMORY_PADS: '200'
+      LIVEPAD_CREATE_RATE_LIMIT: '10'
+    ports:
+      - '127.0.0.1:8087:8080'
+    volumes:
+      - livepad-data:/data
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8087/healthz']
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+volumes:
+  livepad-data:

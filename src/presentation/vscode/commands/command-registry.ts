@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import type { SyncEngine } from '../../../application/services/sync-engine';
 import type { ExtensionConfig } from '../../../domain/types/config';
 import type { ConflictPolicy } from '../../../domain/types/sync';
+import { DEFAULT_LIVEPAD_BASE_URL } from '../../../domain/types/target';
 import type { TargetInput } from '../../../domain/types/target';
 import type { PublishingProvider } from '../../../ports/publishing-provider';
 import type { ConfigurationStore } from '../../../ports/configuration-store';
@@ -13,7 +14,12 @@ const FIRST_POST_CONFIRMED_KEY = 'dontpadLiveSync.firstPostConfirmed';
 const LEGACY_LAST_STARTED_TARGET_KEY = 'dontpadLiveSync.lastStartedTarget';
 const LAST_STARTED_TARGET_HASH_KEY = 'dontpadLiveSync.lastStartedTargetHash';
 const LAST_STARTED_AT_KEY = 'dontpadLiveSync.lastStartedAt';
+const LAST_STARTED_PROVIDER_ID_KEY = 'dontpadLiveSync.lastStartedProviderId';
 const COOLDOWN_MS = 10 * 60 * 1000;
+
+export function livepadTokenSecretKey(canonicalUrl: string): string {
+  return `dontpadLiveSync.livepadToken.${createHash('sha256').update(canonicalUrl).digest('hex')}`;
+}
 
 interface CommandRegistryDependencies {
   readonly context: vscode.ExtensionContext;
@@ -26,6 +32,8 @@ interface CommandRegistryDependencies {
 
 interface TargetPresetQuickPickItem extends vscode.QuickPickItem {
   readonly target: TargetInput;
+  readonly providerId: 'livepad' | 'dontpad';
+  readonly customUrl?: boolean;
 }
 
 export class CommandRegistry implements vscode.Disposable {
@@ -36,6 +44,7 @@ export class CommandRegistry implements vscode.Disposable {
   constructor(dependencies: CommandRegistryDependencies) {
     this.dependencies = dependencies;
     this.register('dontpadLiveSync.setTarget', () => this.setTarget());
+    this.register('dontpadLiveSync.setToken', () => this.setToken());
     this.register('dontpadLiveSync.start', () => this.start());
     this.register('dontpadLiveSync.stop', () => this.stop());
     this.register('dontpadLiveSync.pause', () => this.pause());
@@ -60,27 +69,66 @@ export class CommandRegistry implements vscode.Disposable {
 
   private async setTargetUnlocked(): Promise<boolean> {
     const { provider, settings, notifications } = this.dependencies;
-    const presets = provider.getEndpointPresets();
-    const choices: TargetPresetQuickPickItem[] = presets.map((preset) => ({
-      label: preset.label,
-      description: preset.isDefault ? messages.defaultEndpoint() : messages.alternativeEndpoint(),
-      detail: preset.baseUrl,
-      target: { baseUrl: preset.baseUrl, pagePath: '' },
-    }));
+    const choices: TargetPresetQuickPickItem[] = [
+      {
+        label: messages.livepadEndpoint(),
+        detail: DEFAULT_LIVEPAD_BASE_URL,
+        target: { baseUrl: DEFAULT_LIVEPAD_BASE_URL, pagePath: '' },
+        providerId: 'livepad',
+      },
+      {
+        label: messages.dontpadEndpoint(),
+        detail: 'https://dontpad.com/',
+        target: { baseUrl: 'https://dontpad.com/', pagePath: '' },
+        providerId: 'dontpad',
+      },
+      {
+        label: messages.dontpadWwwEndpoint(),
+        detail: 'https://www.dontpad.com/',
+        target: { baseUrl: 'https://www.dontpad.com/', pagePath: '' },
+        providerId: 'dontpad',
+      },
+      {
+        label: messages.customLivepadEndpoint(),
+        description: messages.selfHostedCompatible(),
+        target: { baseUrl: '', pagePath: '' },
+        providerId: 'livepad',
+        customUrl: true,
+      },
+    ];
     const selected = await vscode.window.showQuickPick(choices, {
-      placeHolder: messages.chooseEndpoint(),
+      placeHolder: messages.chooseProvider(),
       title: messages.commandSetTarget(),
     });
     if (!selected) return false;
 
+    let baseUrl = selected.target.baseUrl;
+    if (selected.customUrl) {
+      const customUrl = await vscode.window.showInputBox({
+        prompt: messages.customLivepadUrlPrompt(),
+        placeHolder: 'https://pad.example.org/',
+        validateInput: (value) => {
+          try {
+            provider.validateTarget({ baseUrl: value, pagePath: 'validation-page' });
+            return undefined;
+          } catch (error) {
+            return messages.invalidTarget(error instanceof Error ? error.message : '');
+          }
+        },
+      });
+      if (customUrl === undefined) return false;
+      baseUrl = customUrl;
+    }
+
+    const currentPath = settings.getTargetInput().pagePath;
     const input = await vscode.window.showInputBox({
-      value: settings.getTargetInput().pagePath,
-      valueSelection: [0, settings.getTargetInput().pagePath.length],
+      value: currentPath,
+      valueSelection: [0, currentPath.length],
       placeHolder: messages.targetPathPlaceholder(),
-      prompt: messages.targetPathPrompt(selected.target.baseUrl),
+      prompt: messages.targetPathPrompt(baseUrl),
       validateInput: (pagePath) => {
         try {
-          provider.validateTarget({ baseUrl: selected.target.baseUrl, pagePath });
+          provider.validateTarget({ baseUrl, pagePath });
           return undefined;
         } catch (error) {
           return messages.invalidTarget(error instanceof Error ? error.message : '');
@@ -89,7 +137,7 @@ export class CommandRegistry implements vscode.Disposable {
     });
     if (input === undefined) return false;
 
-    const targetInput = { baseUrl: selected.target.baseUrl, pagePath: input };
+    const targetInput = { baseUrl, pagePath: input };
     try {
       provider.validateTarget(targetInput);
     } catch (error) {
@@ -101,9 +149,61 @@ export class CommandRegistry implements vscode.Disposable {
 
     const current = settings.getTargetInput();
     const changed = current.pagePath !== '' && targetKey(current) !== targetKey(targetInput);
-    if (changed && !(await notifications.confirmTargetChange())) return false;
-    await settings.saveTarget(targetInput);
+    if (
+      changed &&
+      selected.providerId === 'dontpad' &&
+      !(await notifications.confirmTargetChange())
+    ) {
+      return false;
+    }
+    await settings.saveTarget(targetInput, selected.providerId);
     notifications.notifyTargetSaved();
+    return true;
+  }
+
+  async setToken(): Promise<boolean> {
+    return this.runExclusive(() => this.setTokenUnlocked(), false);
+  }
+
+  private async setTokenUnlocked(): Promise<boolean> {
+    const targetInput = this.dependencies.settings.getTargetInput();
+    if (!targetInput.pagePath) {
+      this.dependencies.notifications.notifyError(messages.targetMissing());
+      return false;
+    }
+
+    let target;
+    try {
+      target = this.dependencies.provider.validateTarget(targetInput);
+    } catch (error) {
+      this.dependencies.notifications.notifyError(
+        messages.invalidTarget(error instanceof Error ? error.message : ''),
+      );
+      return false;
+    }
+    return this.requestWriteToken(target.canonicalUrl, true);
+  }
+
+  private async requestWriteToken(
+    canonicalUrl: string,
+    allowEmptyDelete = false,
+  ): Promise<boolean> {
+    const secretKey = livepadTokenSecretKey(canonicalUrl);
+    const token = await vscode.window.showInputBox({
+      password: true,
+      prompt: messages.writeTokenPrompt(),
+      placeHolder: messages.writeTokenPlaceholder(),
+      ignoreFocusOut: true,
+    });
+    if (token === undefined) return false;
+    if (token.trim().length === 0) {
+      if (!allowEmptyDelete) return false;
+      await this.dependencies.context.secrets.delete(secretKey);
+      void vscode.window.showInformationMessage(messages.writeTokenRemoved());
+      return true;
+    }
+    await this.dependencies.context.secrets.store(secretKey, token);
+    void vscode.window.showInformationMessage(messages.writeTokenSaved());
     return true;
   }
 
@@ -121,7 +221,7 @@ export class CommandRegistry implements vscode.Disposable {
 
     let targetInput = settings.getTargetInput();
     if (!targetInput.pagePath) {
-      const configured = await this.setTarget();
+      const configured = await this.setTargetUnlocked();
       if (!configured) return;
       targetInput = settings.getTargetInput();
     }
@@ -140,12 +240,18 @@ export class CommandRegistry implements vscode.Disposable {
       return;
     }
 
-    const targetIdentity = targetKey(targetInput);
+    const targetIdentity = `${target.providerId}\n${targetKey(targetInput)}`;
     const targetHash = createHash('sha256').update(targetIdentity).digest('hex');
     await context.globalState.update(LEGACY_LAST_STARTED_TARGET_KEY, undefined);
     const lastTargetHash = context.globalState.get<string>(LAST_STARTED_TARGET_HASH_KEY);
+    const lastStartedProviderId = context.globalState.get<string>(LAST_STARTED_PROVIDER_ID_KEY);
     const lastStartedAt = context.globalState.get<number>(LAST_STARTED_AT_KEY, 0);
-    if (lastTargetHash !== undefined && lastTargetHash !== targetHash) {
+    if (
+      target.providerId === 'dontpad' &&
+      lastStartedProviderId === 'dontpad' &&
+      lastTargetHash !== undefined &&
+      lastTargetHash !== targetHash
+    ) {
       const remainingMs = COOLDOWN_MS - (Date.now() - lastStartedAt);
       if (remainingMs > 0) {
         notifications.notifyError(messages.cooldownActive(Math.ceil(remainingMs / 60000)));
@@ -182,6 +288,7 @@ export class CommandRegistry implements vscode.Disposable {
       if (result.status === 'started') {
         await context.globalState.update(LAST_STARTED_TARGET_HASH_KEY, targetHash);
         await context.globalState.update(LAST_STARTED_AT_KEY, Date.now());
+        await context.globalState.update(LAST_STARTED_PROVIDER_ID_KEY, target.providerId);
       }
     } catch (error) {
       this.dependencies.output.appendLine(
@@ -307,13 +414,23 @@ export class CommandRegistry implements vscode.Disposable {
 
   async reset(): Promise<void> {
     await this.runExclusive(async () => {
-      const { engine, settings, context } = this.dependencies;
+      const { engine, settings, context, provider } = this.dependencies;
       engine.stop();
+      const targetInput = settings.getTargetInput();
+      if (targetInput.pagePath) {
+        try {
+          const target = provider.validateTarget(targetInput);
+          await context.secrets.delete(livepadTokenSecretKey(target.canonicalUrl));
+        } catch {
+          // Um destino inválido não tem uma chave de token confiável para remover.
+        }
+      }
       await settings.saveLocalTargetPath('');
       await context.globalState.update(FIRST_POST_CONFIRMED_KEY, undefined);
       await context.globalState.update(LEGACY_LAST_STARTED_TARGET_KEY, undefined);
       await context.globalState.update(LAST_STARTED_TARGET_HASH_KEY, undefined);
       await context.globalState.update(LAST_STARTED_AT_KEY, undefined);
+      await context.globalState.update(LAST_STARTED_PROVIDER_ID_KEY, undefined);
       void vscode.window.showInformationMessage(messages.resetComplete());
     }, undefined);
   }

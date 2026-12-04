@@ -4,7 +4,12 @@ import { PrivacyGuardService } from './application/services/privacy-guard';
 import { HttpClient } from './infrastructure/http/http-client';
 import { SanitizedLogger } from './infrastructure/logging/sanitized-logger';
 import { DontpadProvider } from './infrastructure/providers/dontpad/dontpad-provider';
-import { CommandRegistry } from './presentation/vscode/commands/command-registry';
+import { LivePadProvider } from './infrastructure/providers/livepad/livepad-provider';
+import { ProviderRegistry } from './infrastructure/providers/provider-registry';
+import {
+  CommandRegistry,
+  livepadTokenSecretKey,
+} from './presentation/vscode/commands/command-registry';
 import { DocumentListener } from './presentation/vscode/listeners/document-listener';
 import { messages } from './presentation/vscode/i18n/messages';
 import { SettingsController } from './presentation/vscode/settings-controller';
@@ -19,7 +24,16 @@ export function activate(context: vscode.ExtensionContext): void {
   const config = settings.getConfig();
   const logger = new SanitizedLogger(config.logLevel, (line) => output.appendLine(line));
   const httpClient = new HttpClient({ timeoutMs: config.requestTimeoutMs });
-  const provider = new DontpadProvider({ httpClient });
+  const provider = new ProviderRegistry([
+    new DontpadProvider({ httpClient }),
+    new LivePadProvider({
+      httpClient,
+      getWriteToken: async (targetKey) =>
+        await context.secrets.get(livepadTokenSecretKey(targetKey)),
+      saveWriteToken: async (targetKey, token) =>
+        await context.secrets.store(livepadTokenSecretKey(targetKey), token),
+    }),
+  ]);
   const privacyGuard = new PrivacyGuardService({
     maxBytes: config.maxDocumentSizeKB * 1024,
     secretDetection: config.secretDetection,

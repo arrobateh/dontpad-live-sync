@@ -7,6 +7,7 @@ const vscodeMock = vi.hoisted(() => {
     globalValues: {} as Record<string, unknown>,
     defaults: {} as Record<string, unknown>,
     globalState: new Map<string, unknown>(),
+    secrets: new Map<string, string>(),
     commands: new Map<string, (...args: unknown[]) => unknown>(),
     listeners: {
       change: undefined as ((event: unknown) => void) | undefined,
@@ -116,10 +117,16 @@ import { SyncEngine } from '../../src/application/services/sync-engine';
 import { HttpClient } from '../../src/infrastructure/http/http-client';
 import { SanitizedLogger } from '../../src/infrastructure/logging/sanitized-logger';
 import { DontpadProvider } from '../../src/infrastructure/providers/dontpad/dontpad-provider';
+import { LivePadProvider } from '../../src/infrastructure/providers/livepad/livepad-provider';
+import { ProviderRegistry } from '../../src/infrastructure/providers/provider-registry';
 import { PrivacyGuardService } from '../../src/application/services/privacy-guard';
-import { CommandRegistry } from '../../src/presentation/vscode/commands/command-registry';
+import {
+  CommandRegistry,
+  livepadTokenSecretKey,
+} from '../../src/presentation/vscode/commands/command-registry';
 import { DocumentListener } from '../../src/presentation/vscode/listeners/document-listener';
 import {
+  LOCAL_PROVIDER_ID_KEY,
   LOCAL_TARGET_PATH_KEY,
   SettingsController,
 } from '../../src/presentation/vscode/settings-controller';
@@ -139,6 +146,15 @@ function createContext() {
         if (value === undefined) vscodeMock.state.globalState.delete(key);
         else vscodeMock.state.globalState.set(key, value);
       },
+    },
+    secrets: {
+      get: vi.fn(async (key: string) => vscodeMock.state.secrets.get(key)),
+      store: vi.fn(async (key: string, value: string) => {
+        vscodeMock.state.secrets.set(key, value);
+      }),
+      delete: vi.fn(async (key: string) => {
+        vscodeMock.state.secrets.delete(key);
+      }),
     },
   };
 }
@@ -191,6 +207,7 @@ function clearMockState(): void {
   vscodeMock.state.globalValues = {};
   vscodeMock.state.defaults = {};
   vscodeMock.state.globalState.clear();
+  vscodeMock.state.secrets.clear();
   vscodeMock.state.commands.clear();
   vscodeMock.state.listeners.change = undefined;
   vscodeMock.state.listeners.close = undefined;
@@ -204,7 +221,7 @@ function clearMockState(): void {
 describe('Presentation VS Code', () => {
   beforeEach(() => clearMockState());
 
-  it('configura o destino em dois passos e valida o sufixo antes de salvar', async () => {
+  it('configura LivePad sem solicitar token e valida o sufixo antes de salvar', async () => {
     const engine = createEngineMock();
     const settings = createSettingsMock();
     const notifications = {
@@ -212,7 +229,14 @@ describe('Presentation VS Code', () => {
       notifyTargetSaved: vi.fn(),
       notifyError: vi.fn(),
     };
-    const provider = new DontpadProvider({ httpClient: {} as never });
+    const provider = new ProviderRegistry([
+      new DontpadProvider({ httpClient: {} as never }),
+      new LivePadProvider({
+        httpClient: {} as never,
+        getWriteToken: async () => 'token',
+        saveWriteToken: async () => undefined,
+      }),
+    ]);
     const registry = new CommandRegistry({
       context: createContext() as never,
       engine: engine as never,
@@ -232,12 +256,101 @@ describe('Presentation VS Code', () => {
     );
 
     await expect(registry.setTarget()).resolves.toBe(true);
-    expect(settings.saveTarget).toHaveBeenCalledWith({
-      baseUrl: 'https://dontpad.com/',
-      pagePath: 'aularesidencia',
-    });
+    expect(settings.saveTarget).toHaveBeenCalledWith(
+      { baseUrl: 'https://pad.xuxaserver.live/', pagePath: 'aularesidencia' },
+      'livepad',
+    );
+    expect(vscodeMock.window.showInputBox).toHaveBeenCalledOnce();
+    expect(vscodeMock.state.secrets.size).toBe(0);
     expect(notifications.notifyTargetSaved).toHaveBeenCalledOnce();
     expect(notifications.confirmTargetChange).not.toHaveBeenCalled();
+    registry.dispose();
+  });
+
+  it('regressão BUG-001: start configura um destino vazio sem reentrar na guarda exclusiva', async () => {
+    const context = createContext();
+    const engine = createEngineMock();
+    const settings = createSettingsMock({ baseUrl: 'https://pad.xuxaserver.live/', pagePath: '' });
+    const notifications = {
+      confirmFirstPost: vi.fn(async () => true),
+      confirmTargetChange: vi.fn(async () => true),
+      notifyTargetSaved: vi.fn(),
+      notifyError: vi.fn(),
+      notifyOperationFailed: vi.fn(),
+    };
+    const provider = new ProviderRegistry([
+      new DontpadProvider({ httpClient: {} as never }),
+      new LivePadProvider({
+        httpClient: {} as never,
+        getWriteToken: async () => 'token',
+        saveWriteToken: async () => undefined,
+      }),
+    ]);
+    engine.start.mockResolvedValue({ status: 'started' });
+    vscodeMock.window.activeTextEditor = {
+      document: {
+        uri: { toString: () => 'file:///workspace/main.ts' },
+        languageId: 'typescript',
+        getText: () => 'content',
+        version: 1,
+      },
+    };
+    vscodeMock.window.showQuickPick.mockImplementationOnce(async (items: unknown[]) => items[0]);
+    vscodeMock.window.showInputBox.mockResolvedValueOnce('page-key');
+    const registry = new CommandRegistry({
+      context: context as never,
+      engine: engine as never,
+      settings: settings as never,
+      provider,
+      notifications: notifications as never,
+      output: vscodeMock.state.outputChannel as never,
+    });
+
+    await registry.start();
+
+    expect(vscodeMock.window.showQuickPick).toHaveBeenCalledOnce();
+    expect(settings.saveTarget).toHaveBeenCalledWith(
+      { baseUrl: 'https://pad.xuxaserver.live/', pagePath: 'page-key' },
+      'livepad',
+    );
+    expect(vscodeMock.window.showInputBox).toHaveBeenCalledOnce();
+    expect(vscodeMock.state.secrets.size).toBe(0);
+    expect(engine.start).toHaveBeenCalledOnce();
+    registry.dispose();
+  });
+
+  it('setToken opcional salva o token pela chave hash da página configurada', async () => {
+    const context = createContext();
+    const notifications = { notifyError: vi.fn() };
+    const settings = createSettingsMock({
+      baseUrl: 'https://pad.xuxaserver.live/',
+      pagePath: 'teacher-private-page',
+    });
+    const provider = new LivePadProvider({
+      httpClient: {} as never,
+      getWriteToken: async () => undefined,
+      saveWriteToken: async () => undefined,
+    });
+    const target = provider.validateTarget(settings.getTargetInput());
+    const registry = new CommandRegistry({
+      context: context as never,
+      engine: createEngineMock() as never,
+      settings: settings as never,
+      provider,
+      notifications: notifications as never,
+      output: vscodeMock.state.outputChannel as never,
+    });
+    vscodeMock.window.showInputBox.mockResolvedValueOnce('secure-token');
+
+    await expect(registry.setToken()).resolves.toBe(true);
+
+    const secretKey = livepadTokenSecretKey(target.canonicalUrl);
+    expect(secretKey).toMatch(/^dontpadLiveSync\.livepadToken\.[a-f0-9]{64}$/);
+    expect(secretKey).not.toContain('teacher-private-page');
+    expect(context.secrets.store).toHaveBeenCalledWith(secretKey, 'secure-token');
+    expect(vscodeMock.window.showInputBox).toHaveBeenCalledWith(
+      expect.objectContaining({ password: true }),
+    );
     registry.dispose();
   });
 
@@ -347,8 +460,12 @@ describe('Presentation VS Code', () => {
     expect(config.maxWaitMs).toBe(5500);
     expect(config.requestTimeoutMs).toBe(30000);
     expect(config.maxDocumentSizeKB).toBe(64);
-    await settings.saveTarget({ baseUrl: 'https://www.dontpad.com/', pagePath: 'aularesidencia' });
+    await settings.saveTarget(
+      { baseUrl: 'https://www.dontpad.com/', pagePath: 'aularesidencia' },
+      'dontpad',
+    );
     expect(context.globalState.get(LOCAL_TARGET_PATH_KEY)).toBe('aularesidencia');
+    expect(context.globalState.get(LOCAL_PROVIDER_ID_KEY)).toBe('dontpad');
     expect(vscodeMock.workspace.getConfiguration).toHaveBeenCalled();
     settings.dispose();
   });
@@ -513,7 +630,11 @@ describe('Presentation VS Code', () => {
     const firstSetTarget = registry.setTarget();
     await expect(registry.setTarget()).resolves.toBe(false);
     expect(vscodeMock.window.showQuickPick).toHaveBeenCalledOnce();
-    resolvePick({ label: 'Dontpad', target: { baseUrl: 'https://dontpad.com/', pagePath: '' } });
+    resolvePick({
+      label: 'Dontpad',
+      providerId: 'dontpad',
+      target: { baseUrl: 'https://dontpad.com/', pagePath: '' },
+    });
     await firstSetTarget;
     registry.dispose();
   });
@@ -591,11 +712,11 @@ describe('Presentation VS Code', () => {
     stop.mockRestore();
   });
 
-  it('activate registra os 12 comandos e deactivate encerra engine e todos os recursos', async () => {
+  it('activate registra os 13 comandos e deactivate encerra engine e todos os recursos', async () => {
     const context = createContext();
     const stop = vi.spyOn(SyncEngine.prototype, 'stop');
     activate(context as never);
-    expect(vscodeMock.state.commands.size).toBe(12);
+    expect(vscodeMock.state.commands.size).toBe(13);
     expect([...vscodeMock.state.commands.keys()]).toEqual(
       expect.arrayContaining([
         'dontpadLiveSync.start',
@@ -604,6 +725,7 @@ describe('Presentation VS Code', () => {
         'dontpadLiveSync.resume',
         'dontpadLiveSync.syncNow',
         'dontpadLiveSync.setTarget',
+        'dontpadLiveSync.setToken',
         'dontpadLiveSync.changeDocument',
         'dontpadLiveSync.copyLink',
         'dontpadLiveSync.openPage',

@@ -26,6 +26,17 @@ export const MAX_PAGE_PATH_LENGTH = 256;
 export const MAX_PAGE_PATH_DEPTH = 10;
 
 export const DEFAULT_DONTPAD_BASE_URL = 'https://dontpad.com/';
+export const DEFAULT_LIVEPAD_BASE_URL = 'https://pad.xuxaserver.live/';
+
+export const LIVEPAD_ENDPOINT_PRESETS: readonly EndpointPreset[] = [
+  {
+    id: 'xuxaserver-livepad',
+    label: 'XuxaServer LivePad',
+    baseUrl: DEFAULT_LIVEPAD_BASE_URL,
+    providerId: 'livepad',
+    isDefault: true,
+  },
+];
 
 export const DONTPAD_ALLOWED_BASE_URLS = [
   'https://dontpad.com/',
@@ -162,7 +173,88 @@ function assertNoExplicitPort(raw: string): void {
   }
 }
 
-function validatePagePath(raw: string): string {
+export function composeAndValidateCustomHttpsTarget(
+  input: TargetInput,
+  providerId: string,
+): ValidatedTarget {
+  const normalizedBaseUrl = validateCustomHttpsBaseUrl(input.baseUrl);
+  const pagePath = validatePagePath(input.pagePath, true);
+  return {
+    providerId,
+    baseUrl: normalizedBaseUrl,
+    pagePath,
+    canonicalUrl: `${normalizedBaseUrl}${pagePath}`,
+    maskedPath: maskPath(pagePath),
+  };
+}
+
+function validateCustomHttpsBaseUrl(raw: string): string {
+  if (raw.trim() === '') throw new InvalidTargetError('A URL base não pode ser vazia.');
+  if (hasControlCharacters(raw))
+    throw new InvalidTargetError('A URL base contém caracteres de controle.');
+  if (raw !== raw.trim())
+    throw new InvalidTargetError('A URL base não pode conter espaços nas extremidades.');
+  if (raw.includes('@'))
+    throw new InvalidTargetError('Credenciais embutidas não são permitidas na URL base.');
+  if (raw.includes('\\'))
+    throw new InvalidTargetError('Barras invertidas não são permitidas na URL base.');
+  if (raw.includes('?') || raw.includes('#'))
+    throw new InvalidTargetError('Query string e fragmento não são permitidos na URL base.');
+  assertNoExplicitPort(raw);
+
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    throw new InvalidTargetError('A URL base é inválida.');
+  }
+  if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '') {
+    throw new InvalidTargetError('A URL base deve usar HTTPS sem credenciais.');
+  }
+  if (parsed.pathname !== '' && parsed.pathname !== '/') {
+    throw new InvalidTargetError('A URL base deve conter apenas a origem e a barra final.');
+  }
+  if (parsed.search !== '' || parsed.hash !== '') {
+    throw new InvalidTargetError('Query string e fragmento não são permitidos na URL base.');
+  }
+
+  const hostname = parsed.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '');
+  if (
+    hostname === 'localhost' ||
+    hostname.endsWith('.localhost') ||
+    hostname.endsWith('.local') ||
+    isPrivateIpLiteral(hostname)
+  ) {
+    throw new InvalidTargetError('Hosts locais ou endereços IP privados não são permitidos.');
+  }
+  return `${parsed.origin}/`;
+}
+
+function isPrivateIpLiteral(hostname: string): boolean {
+  const ipv4 = hostname.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const octets = ipv4.slice(1).map(Number);
+    if (octets.some((octet) => octet < 0 || octet > 255)) return true;
+    const [first, second] = octets;
+    return (
+      first === 0 ||
+      first === 10 ||
+      first === 127 ||
+      (first === 169 && second === 254) ||
+      (first === 172 && second >= 16 && second <= 31) ||
+      (first === 192 && second === 168)
+    );
+  }
+  if (!hostname.includes(':')) return false;
+  // Somente IPv6 global unicast (2000::/3) é aceito; isso também bloqueia
+  // loopback, endereços não especificados, ULA, link-local e IPv4 mapeado.
+  return !/^[23]/.test(hostname);
+}
+
+function validatePagePath(raw: string, livepadStrict = false): string {
   if (raw.trim() === '') {
     throw new InvalidTargetError('O caminho da página não pode ser vazio.');
   }
@@ -211,7 +303,7 @@ function validatePagePath(raw: string): string {
   if (segments.some((segment) => segment === '..' || segment === '.')) {
     throw new InvalidTargetError('Segmentos de caminho relativos não são permitidos.');
   }
-  if (segments.some(isReservedSegment)) {
+  if (segments.some((segment) => isReservedSegment(segment, livepadStrict))) {
     throw new InvalidTargetError(
       'Rotas e sufixos reservados não são permitidos no caminho da página.',
     );
@@ -220,10 +312,13 @@ function validatePagePath(raw: string): string {
   return normalized;
 }
 
-function isReservedSegment(segment: string): boolean {
+function isReservedSegment(segment: string, livepadStrict: boolean): boolean {
   const lowered = segment.toLowerCase();
   return (
-    lowered === 'validate-turnstile' || lowered.startsWith('policy-') || lowered.endsWith('.json')
+    lowered === 'validate-turnstile' ||
+    (livepadStrict && ['api', 'healthz', 'assets'].includes(lowered)) ||
+    lowered.startsWith('policy-') ||
+    lowered.endsWith('.json')
   );
 }
 

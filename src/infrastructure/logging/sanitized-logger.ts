@@ -7,12 +7,22 @@ const LOG_LEVELS: readonly LogLevel[] = ['error', 'warn', 'info', 'debug'];
 const SENSITIVE_META_KEY =
   /(?:text|body|content|payload|secret|token|password|authorization|cookie|hash|sha256|pagepath|targetpath)/i;
 const DONTPAD_URL = /https?:\/\/(?:www\.)?(?:api\.)?dontpad\.com(?::\d+)?(?:\/[^\s"'<>]*)?/gi;
+const LIVEPAD_URL = /https?:\/\/pad\.xuxaserver\.live(?::\d+)?(?:\/[^\s"'<>]*)?/gi;
+const PAD_API_PATH = /(https?:\/\/[^\s"'<>]+?\/api\/v1\/pads\/)[^\s"'<>]*/gi;
 
 function sanitizeString(value: string): string {
-  return value.replace(DONTPAD_URL, (url) => {
-    const origin = url.match(/^https?:\/\/(?:www\.)?(?:api\.)?dontpad\.com(?::\d+)?/i)?.[0];
-    return origin ? `${origin}/***` : url;
-  });
+  return value
+    .replace(PAD_API_PATH, '$1***')
+    .replace(LIVEPAD_URL, (url) => {
+      const origin = url.match(/^https?:\/\/pad\.xuxaserver\.live(?::\d+)?/i)?.[0];
+      if (!origin) return url;
+      if (/\/api\/v1\/pads\/\*\*\*/i.test(url)) return `${origin}/api/v1/pads/***`;
+      return `${origin}/***`;
+    })
+    .replace(DONTPAD_URL, (url) => {
+      const origin = url.match(/^https?:\/\/(?:www\.)?(?:api\.)?dontpad\.com(?::\d+)?/i)?.[0];
+      return origin ? `${origin}/***` : url;
+    });
 }
 
 function sanitizeValue(value: unknown, seen: WeakSet<object>): unknown {

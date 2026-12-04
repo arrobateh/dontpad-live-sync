@@ -5,6 +5,7 @@ import type { TargetInput } from '../../domain/types/target';
 import type { ConfigurationStore } from '../../ports/configuration-store';
 
 export const LOCAL_TARGET_PATH_KEY = 'dontpadLiveSync.localTargetPath';
+export const LOCAL_PROVIDER_ID_KEY = 'dontpadLiveSync.localProviderId';
 
 export class SettingsController implements ConfigurationStore, vscode.Disposable {
   private readonly context: vscode.ExtensionContext;
@@ -45,7 +46,9 @@ export class SettingsController implements ConfigurationStore, vscode.Disposable
       : this.inspectGlobalOrDefault<number>(configuration, 'syncIntervalMs');
 
     return clampExtensionConfig({
-      provider: configuration.get<string>('provider'),
+      provider:
+        configuration.get<'livepad' | 'dontpad'>('provider') ??
+        this.context.globalState.get<'livepad' | 'dontpad'>(LOCAL_PROVIDER_ID_KEY),
       targetBaseUrl,
       targetPath: this.context.globalState.get<string>(LOCAL_TARGET_PATH_KEY, ''),
       syncIntervalMs,
@@ -63,13 +66,19 @@ export class SettingsController implements ConfigurationStore, vscode.Disposable
     return { baseUrl: config.targetBaseUrl, pagePath: config.targetPath };
   }
 
-  async saveTarget(input: TargetInput): Promise<void> {
+  async saveTarget(input: TargetInput, selectedProvider?: 'livepad' | 'dontpad'): Promise<void> {
+    const provider =
+      selectedProvider ??
+      (input.baseUrl === 'https://dontpad.com/' || input.baseUrl === 'https://www.dontpad.com/'
+        ? 'dontpad'
+        : 'livepad');
     this.savingTarget = true;
     this.suppressTargetConfigurationChange = this.getConfig().targetBaseUrl !== input.baseUrl;
     try {
-      await vscode.workspace
-        .getConfiguration('dontpadLiveSync')
-        .update('targetBaseUrl', input.baseUrl, vscode.ConfigurationTarget.Global);
+      const configuration = vscode.workspace.getConfiguration('dontpadLiveSync');
+      await configuration.update('provider', provider, vscode.ConfigurationTarget.Global);
+      await configuration.update('targetBaseUrl', input.baseUrl, vscode.ConfigurationTarget.Global);
+      await this.context.globalState.update(LOCAL_PROVIDER_ID_KEY, provider);
       await this.context.globalState.update(LOCAL_TARGET_PATH_KEY, input.pagePath);
     } finally {
       this.savingTarget = false;

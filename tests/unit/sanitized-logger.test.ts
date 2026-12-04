@@ -54,6 +54,24 @@ describe('SanitizedLogger', () => {
     }
   });
 
+  it('mascara paths LivePad e APIs de pads em qualquer host', () => {
+    const lines: string[] = [];
+    const logger = new SanitizedLogger('debug', (line) => lines.push(line));
+
+    logger.info(
+      'GET https://pad.xuxaserver.live/api/v1/pads/private/live e https://selfhost.example/api/v1/pads/custom-page?token=secret',
+    );
+
+    expect(lines[0]).toContain('https://pad.xuxaserver.live/api/v1/pads/***');
+    expect(lines[0]).toContain('https://selfhost.example/api/v1/pads/***');
+    expect(lines[0]).not.toContain('private');
+    expect(lines[0]).not.toContain('custom-page');
+    expect(lines[0]).not.toContain('token=secret');
+    logger.info('Página https://pad.xuxaserver.live/private-page');
+    expect(lines[1]).toContain('https://pad.xuxaserver.live/***');
+    expect(lines[1]).not.toContain('private-page');
+  });
+
   it('sanitiza objetos e arrays recursivamente, Errors e referências cíclicas', () => {
     const lines: string[] = [];
     const logger = new SanitizedLogger('debug', (line) => lines.push(line));
