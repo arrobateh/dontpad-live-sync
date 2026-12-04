@@ -69,6 +69,48 @@
       :root[data-font-size='24'] {
         --font-size: 24px;
       }
+      :root[data-font-size='11'] .scrub-fill {
+        transform: scaleX(0);
+      }
+      :root[data-font-size='12'] .scrub-fill {
+        transform: scaleX(0.0769);
+      }
+      :root[data-font-size='13'] .scrub-fill {
+        transform: scaleX(0.1538);
+      }
+      :root[data-font-size='14'] .scrub-fill {
+        transform: scaleX(0.2308);
+      }
+      :root[data-font-size='15'] .scrub-fill {
+        transform: scaleX(0.3077);
+      }
+      :root[data-font-size='16'] .scrub-fill {
+        transform: scaleX(0.3846);
+      }
+      :root[data-font-size='17'] .scrub-fill {
+        transform: scaleX(0.4615);
+      }
+      :root[data-font-size='18'] .scrub-fill {
+        transform: scaleX(0.5385);
+      }
+      :root[data-font-size='19'] .scrub-fill {
+        transform: scaleX(0.6154);
+      }
+      :root[data-font-size='20'] .scrub-fill {
+        transform: scaleX(0.6923);
+      }
+      :root[data-font-size='21'] .scrub-fill {
+        transform: scaleX(0.7692);
+      }
+      :root[data-font-size='22'] .scrub-fill {
+        transform: scaleX(0.8462);
+      }
+      :root[data-font-size='23'] .scrub-fill {
+        transform: scaleX(0.9231);
+      }
+      :root[data-font-size='24'] .scrub-fill {
+        transform: scaleX(1);
+      }
       :root[data-theme='light'] {
         color-scheme: light;
         --bg: #f6f8fa;
@@ -155,7 +197,65 @@
         align-items: center;
         justify-content: flex-end;
         flex-wrap: wrap;
-        gap: 0.45rem;
+        gap: 0.65rem;
+      }
+      .gooey-defs {
+        position: absolute;
+        width: 0;
+        height: 0;
+        pointer-events: none;
+      }
+      .gooey-nav {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+        padding: 0.32rem;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--raised) 82%, var(--bg));
+        box-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.05),
+          0 8px 24px rgba(2, 6, 23, 0.22);
+        isolation: isolate;
+      }
+      .gooey-layer {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        overflow: hidden;
+        border-radius: inherit;
+        pointer-events: none;
+        filter: url(#gooeyNavFilter);
+      }
+      .gooey-pill {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 0;
+        height: 0;
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--accent) 26%, var(--raised));
+        opacity: 0;
+        will-change: transform, width, height, opacity;
+      }
+      .gooey-particle {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        background: var(--accent);
+        pointer-events: none;
+        will-change: transform, opacity;
+      }
+      .gooey-item {
+        position: relative;
+        z-index: 1;
+        display: inline-flex;
+        align-items: center;
       }
       .visually-hidden {
         position: absolute;
@@ -169,6 +269,7 @@
         display: inline-flex;
         align-items: center;
         gap: 0.5rem;
+        padding: 0 0.25rem;
         color: var(--muted);
         font-size: 0.82rem;
         white-space: nowrap;
@@ -190,51 +291,178 @@
           box-shadow: 0 0 0 6px rgba(74, 222, 128, 0);
         }
       }
-      button,
-      select {
-        min-height: 2.25rem;
-        border: 1px solid var(--border);
-        border-radius: 0.55rem;
-        padding: 0.35rem 0.65rem;
-        background: var(--raised);
+      .gooey-nav button,
+      .gooey-nav select {
+        min-height: 2.2rem;
+        border: 1px solid transparent;
+        border-radius: 999px;
+        padding: 0.35rem 0.8rem;
+        background: transparent;
         color: var(--text);
         font:
           500 0.82rem/1.2 system-ui,
           sans-serif;
+        transition:
+          color 160ms ease,
+          border-color 160ms ease,
+          background-color 160ms ease;
       }
-      button {
+      .gooey-nav select {
         cursor: pointer;
+        padding-right: 0.65rem;
       }
-      button:hover,
-      select:hover {
-        border-color: var(--accent);
+      .gooey-nav select option {
+        background: var(--surface);
+        color: var(--text);
       }
-      button:focus-visible,
-      select:focus-visible {
-        outline: 3px solid var(--accent);
-        outline-offset: 2px;
+      .gooey-nav button {
+        cursor: pointer;
+        white-space: nowrap;
       }
-      #language {
-        max-width: 11.5rem;
-      }
-      button[aria-pressed='true'] {
-        border-color: var(--accent);
-        background: color-mix(in srgb, var(--accent) 18%, var(--raised));
+      .gooey-nav button:hover,
+      .gooey-nav select:hover {
         color: var(--accent);
       }
-      .copy-button {
-        border-color: #0284c7;
-        background: #0369a1;
-        color: #fff;
+      .gooey-nav button:focus-visible,
+      .gooey-nav select:focus-visible,
+      .scrub-field:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+      .gooey-nav button[aria-pressed='true'] {
+        border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+        background: color-mix(in srgb, var(--accent) 16%, transparent);
+        color: var(--accent);
+      }
+      .scrub-field {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.42rem;
+        min-height: 2.2rem;
+        padding: 0.32rem 0.78rem;
+        border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+        border-radius: 999px;
+        background: color-mix(in srgb, var(--surface) 65%, transparent);
+        color: var(--text);
+        font:
+          500 0.8rem/1.2 system-ui,
+          sans-serif;
+        cursor: ew-resize;
+        user-select: none;
+        touch-action: none;
+        overflow: hidden;
+        transition:
+          border-color 160ms ease,
+          box-shadow 160ms ease;
+      }
+      .scrub-field:hover,
+      .scrub-field[data-scrubbing='true'] {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+      }
+      .scrub-fill {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        background: color-mix(in srgb, var(--accent) 20%, transparent);
+        transform-origin: left center;
+        transition: transform 90ms ease-out;
+        pointer-events: none;
+      }
+      .scrub-label,
+      .scrub-value,
+      .scrub-arrows {
+        position: relative;
+        z-index: 1;
+        pointer-events: none;
+      }
+      .scrub-label {
+        color: var(--muted);
         font-weight: 650;
       }
-      .copy-button:hover {
-        border-color: #38bdf8;
-        background: #075985;
+      .scrub-value {
+        min-width: 2.45rem;
+        text-align: center;
+        font:
+          650 0.8rem/1 ui-monospace,
+          SFMono-Regular,
+          Consolas,
+          monospace;
+        color: var(--text);
       }
-      .copy-button[data-copied='true'] {
-        border-color: #16a34a;
-        background: #15803d;
+      .scrub-arrows {
+        color: var(--accent);
+        font-size: 0.76rem;
+        opacity: 0.85;
+      }
+      .fuse-button {
+        position: relative;
+        overflow: hidden;
+        border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)) !important;
+        background: linear-gradient(
+          135deg,
+          color-mix(in srgb, var(--accent) 24%, var(--raised)),
+          color-mix(in srgb, var(--accent) 12%, var(--surface))
+        ) !important;
+        color: var(--text) !important;
+        font-weight: 650 !important;
+        padding: 0.38rem 0.95rem !important;
+      }
+      .fuse-button:hover {
+        border-color: var(--accent) !important;
+      }
+      .fuse-button[data-fusing='true'] {
+        border-color: transparent !important;
+        background: color-mix(in srgb, #22c55e 18%, var(--surface)) !important;
+        color: #86efac !important;
+      }
+      :root[data-theme='light'] .fuse-button[data-fusing='true'] {
+        color: #15803d !important;
+      }
+      .fuse-svg {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 150ms ease;
+      }
+      .fuse-button[data-fusing='true'] .fuse-svg {
+        opacity: 1;
+      }
+      .fuse-track {
+        fill: none;
+        stroke: color-mix(in srgb, #22c55e 25%, transparent);
+        stroke-width: 2.2;
+      }
+      .fuse-line {
+        fill: none;
+        stroke: #4ade80;
+        stroke-width: 2.6;
+        stroke-linecap: round;
+        stroke-dasharray: 100;
+        stroke-dashoffset: 0;
+        filter: drop-shadow(0 0 4px rgba(74, 222, 128, 0.85));
+      }
+      .fuse-button[data-fusing='true'] .fuse-line {
+        animation: fuseBurn 1.8s linear forwards;
+      }
+      @keyframes fuseBurn {
+        from {
+          stroke-dashoffset: 0;
+        }
+        to {
+          stroke-dashoffset: 100;
+        }
+      }
+      .fuse-label {
+        position: relative;
+        z-index: 1;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
       }
       main {
         width: min(100% - 1.5rem, 1440px);
@@ -415,6 +643,20 @@
     </style>
   </head>
   <body>
+    <svg class="gooey-defs" aria-hidden="true">
+      <defs>
+        <filter id="gooeyNavFilter">
+          <feGaussianBlur in="SourceGraphic" stdDeviation="5" result="blur" />
+          <feColorMatrix
+            in="blur"
+            mode="matrix"
+            values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 18 -7"
+            result="goo"
+          />
+          <feBlend in="SourceGraphic" in2="goo" />
+        </filter>
+      </defs>
+    </svg>
     <header class="topbar">
       <div class="identity">
         <span class="brand-mark" aria-hidden="true">&gt;_</span>
@@ -425,13 +667,62 @@
           ><span class="dot" aria-hidden="true"></span
           ><span id="statusText">Reconectando</span></label
         >
-        <label for="language" class="visually-hidden">Linguagem do código</label>
-        <select id="language" aria-label="Linguagem do código"></select>
-        <button id="fontDown" type="button" aria-label="Diminuir tamanho da fonte">A−</button>
-        <button id="fontUp" type="button" aria-label="Aumentar tamanho da fonte">A+</button>
-        <button id="wrap" type="button" aria-pressed="false">Quebra de linha</button>
-        <button id="theme" type="button" aria-label="Alternar tema claro/escuro">Tema</button>
-        <button id="copy" class="copy-button" type="button">Copiar código</button>
+        <nav class="gooey-nav" id="gooeyNav" aria-label="Controles do editor">
+          <div class="gooey-layer" id="gooeyLayer" aria-hidden="true">
+            <span class="gooey-pill" id="gooeyPill"></span>
+          </div>
+          <span class="gooey-item">
+            <label for="language" class="visually-hidden">Linguagem do código</label>
+            <select id="language" aria-label="Linguagem do código"></select>
+          </span>
+          <span class="gooey-item">
+            <div
+              id="fontScrub"
+              class="scrub-field"
+              role="spinbutton"
+              tabindex="0"
+              aria-label="Tamanho da fonte: arraste horizontalmente ou use as setas"
+              aria-valuemin="11"
+              aria-valuemax="24"
+              aria-valuenow="15"
+              data-scrubbing="false"
+              title="Arraste para os lados, use as setas ou dê duplo clique para resetar"
+            >
+              <span class="scrub-fill" aria-hidden="true"></span>
+              <span class="scrub-label">Aa</span>
+              <span class="scrub-value" id="fontValue">15px</span>
+              <span class="scrub-arrows" aria-hidden="true">↔</span>
+            </div>
+          </span>
+          <span class="gooey-item">
+            <button id="wrap" type="button" aria-pressed="false">Quebra de linha</button>
+          </span>
+          <span class="gooey-item">
+            <button id="theme" type="button" aria-label="Alternar tema claro/escuro">Tema</button>
+          </span>
+          <span class="gooey-item">
+            <button id="copy" class="fuse-button" type="button" data-fusing="false">
+              <svg
+                class="fuse-svg"
+                viewBox="0 0 120 38"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <rect class="fuse-track" x="1.5" y="1.5" width="117" height="35" rx="17.5" />
+                <rect
+                  class="fuse-line"
+                  x="1.5"
+                  y="1.5"
+                  width="117"
+                  height="35"
+                  rx="17.5"
+                  pathLength="100"
+                />
+              </svg>
+              <span class="fuse-label" id="copyLabel">Copiar código</span>
+            </button>
+          </span>
+        </nav>
       </div>
     </header>
     <main>
@@ -856,50 +1147,226 @@
           refreshLanguageMenu();
           render();
         });
+        const gooeyNav = document.getElementById('gooeyNav');
+        const gooeyLayer = document.getElementById('gooeyLayer');
+        const gooeyPill = document.getElementById('gooeyPill');
+        const fontScrub = document.getElementById('fontScrub');
+        const fontValue = document.getElementById('fontValue');
+        const wrapBtn = document.getElementById('wrap');
+        const themeBtn = document.getElementById('theme');
+        const copyBtn = document.getElementById('copy');
+        const copyLabel = document.getElementById('copyLabel');
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+        let lastPillRect = null;
+        let fuseTimer = null;
+
+        function moveGooeyPill(target, burst) {
+          if (!target || !gooeyNav || !gooeyPill) return;
+          const navRect = gooeyNav.getBoundingClientRect();
+          const itemRect = target.getBoundingClientRect();
+          const x = itemRect.left - navRect.left;
+          const y = itemRect.top - navRect.top;
+          const w = itemRect.width;
+          const h = itemRect.height;
+          const from = lastPillRect
+            ? {
+                transform: 'translate(' + lastPillRect.x + 'px, ' + lastPillRect.y + 'px)',
+                width: lastPillRect.w + 'px',
+                height: lastPillRect.h + 'px',
+                opacity: 1,
+              }
+            : {
+                transform: 'translate(' + x + 'px, ' + y + 'px)',
+                width: w + 'px',
+                height: h + 'px',
+                opacity: 0,
+              };
+          const to = {
+            transform: 'translate(' + x + 'px, ' + y + 'px)',
+            width: w + 'px',
+            height: h + 'px',
+            opacity: 1,
+          };
+          gooeyPill.animate([from, to], {
+            duration: reducedMotion.matches ? 1 : 360,
+            easing: 'cubic-bezier(0.22, 1.28, 0.36, 1)',
+            fill: 'forwards',
+          });
+          lastPillRect = { x, y, w, h };
+
+          if (burst && !reducedMotion.matches) {
+            const cx = x + w / 2;
+            const cy = y + h / 2;
+            for (let i = 0; i < 8; i += 1) {
+              const particle = document.createElement('span');
+              particle.className = 'gooey-particle';
+              gooeyLayer.appendChild(particle);
+              const angle = (Math.PI * 2 * i) / 8 + (Math.random() - 0.5) * 0.45;
+              const dist = 16 + Math.random() * 20;
+              const tx = cx + Math.cos(angle) * dist - 6;
+              const ty = cy + Math.sin(angle) * dist - 6;
+              const anim = particle.animate(
+                [
+                  {
+                    transform: 'translate(' + (cx - 6) + 'px, ' + (cy - 6) + 'px) scale(0.9)',
+                    opacity: 0.9,
+                  },
+                  {
+                    transform: 'translate(' + tx + 'px, ' + ty + 'px) scale(0.15)',
+                    opacity: 0,
+                  },
+                ],
+                {
+                  duration: 420 + Math.random() * 140,
+                  easing: 'cubic-bezier(0.16, 1, 0.3, 1)',
+                  fill: 'forwards',
+                },
+              );
+              anim.onfinish = () => particle.remove();
+            }
+          }
+        }
+
+        gooeyNav.querySelectorAll('.gooey-item').forEach((item) => {
+          item.addEventListener('pointerenter', () => moveGooeyPill(item, false));
+          item.addEventListener('focusin', () => moveGooeyPill(item, false));
+          item.addEventListener('click', () => moveGooeyPill(item, true));
+        });
+        gooeyNav.addEventListener('pointerleave', () => {
+          if (!lastPillRect) return;
+          gooeyPill.animate(
+            [
+              {
+                transform: 'translate(' + lastPillRect.x + 'px, ' + lastPillRect.y + 'px)',
+                width: lastPillRect.w + 'px',
+                height: lastPillRect.h + 'px',
+                opacity: 1,
+              },
+              {
+                transform: 'translate(' + lastPillRect.x + 'px, ' + lastPillRect.y + 'px)',
+                width: lastPillRect.w + 'px',
+                height: lastPillRect.h + 'px',
+                opacity: 0,
+              },
+            ],
+            { duration: 240, fill: 'forwards' },
+          );
+          lastPillRect = null;
+        });
+
         let currentFontSize = Number.parseInt(safeStorageGet('livepad-font-size') || '15', 10);
         if (!Number.isFinite(currentFontSize)) currentFontSize = 15;
         currentFontSize = Math.max(11, Math.min(24, currentFontSize));
         let wrapEnabled = safeStorageGet('livepad-wrap') === 'true';
 
         function applyFontSize(size) {
-          currentFontSize = Math.max(11, Math.min(24, size));
+          const clamped = Math.max(11, Math.min(24, size));
+          if (clamped !== size && !reducedMotion.matches) {
+            const nudge = size > 24 ? 3 : -3;
+            fontScrub.animate(
+              [
+                { transform: 'translateX(0px)' },
+                { transform: 'translateX(' + nudge + 'px)' },
+                { transform: 'translateX(0px)' },
+              ],
+              { duration: 180, easing: 'ease-out' },
+            );
+          }
+          currentFontSize = clamped;
           root.dataset.fontSize = String(currentFontSize);
+          fontValue.textContent = currentFontSize + 'px';
+          fontScrub.setAttribute('aria-valuenow', String(currentFontSize));
           safeStorageSet('livepad-font-size', String(currentFontSize));
         }
 
         function applyWrap(enabled) {
           wrapEnabled = Boolean(enabled);
           codeLines.classList.toggle('wrapped', wrapEnabled);
-          document.getElementById('wrap').setAttribute('aria-pressed', String(wrapEnabled));
+          wrapBtn.setAttribute('aria-pressed', String(wrapEnabled));
           safeStorageSet('livepad-wrap', String(wrapEnabled));
         }
 
-        document.getElementById('fontDown').addEventListener('click', () => {
-          applyFontSize(currentFontSize - 1);
+        let scrubStartX = 0;
+        let scrubStartSize = currentFontSize;
+        let scrubbing = false;
+
+        fontScrub.addEventListener('pointerdown', (event) => {
+          if (event.button !== 0) return;
+          scrubbing = true;
+          scrubStartX = event.clientX;
+          scrubStartSize = currentFontSize;
+          fontScrub.dataset.scrubbing = 'true';
+          fontScrub.setPointerCapture(event.pointerId);
+          event.preventDefault();
         });
-        document.getElementById('fontUp').addEventListener('click', () => {
-          applyFontSize(currentFontSize + 1);
+        fontScrub.addEventListener('pointermove', (event) => {
+          if (!scrubbing) return;
+          const deltaSteps = Math.trunc((event.clientX - scrubStartX) / 8);
+          const nextSize = scrubStartSize + deltaSteps;
+          if (nextSize !== currentFontSize) applyFontSize(nextSize);
         });
-        document.getElementById('wrap').addEventListener('click', () => {
+        function endScrub(event) {
+          if (!scrubbing) return;
+          scrubbing = false;
+          fontScrub.dataset.scrubbing = 'false';
+          if (event && fontScrub.hasPointerCapture(event.pointerId)) {
+            fontScrub.releasePointerCapture(event.pointerId);
+          }
+        }
+        fontScrub.addEventListener('pointerup', endScrub);
+        fontScrub.addEventListener('pointercancel', endScrub);
+        fontScrub.addEventListener('dblclick', () => applyFontSize(15));
+        fontScrub.addEventListener(
+          'wheel',
+          (event) => {
+            event.preventDefault();
+            applyFontSize(currentFontSize + (event.deltaY < 0 ? 1 : -1));
+          },
+          { passive: false },
+        );
+        fontScrub.addEventListener('keydown', (event) => {
+          if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            applyFontSize(currentFontSize + 1);
+          } else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+            event.preventDefault();
+            applyFontSize(currentFontSize - 1);
+          } else if (event.key === 'Home') {
+            event.preventDefault();
+            applyFontSize(11);
+          } else if (event.key === 'End') {
+            event.preventDefault();
+            applyFontSize(24);
+          }
+        });
+
+        wrapBtn.addEventListener('click', () => {
           applyWrap(!wrapEnabled);
         });
-        document.getElementById('theme').addEventListener('click', () => {
+        themeBtn.addEventListener('click', () => {
           const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
           root.dataset.theme = theme;
           safeStorageSet('livepad-theme', theme);
         });
-        document.getElementById('copy').addEventListener('click', async (event) => {
-          const button = event.currentTarget;
+        copyBtn.addEventListener('click', async () => {
+          if (fuseTimer !== null) {
+            window.clearTimeout(fuseTimer);
+            fuseTimer = null;
+          }
+          copyBtn.dataset.fusing = 'false';
+          void copyBtn.offsetWidth;
           try {
             await navigator.clipboard.writeText(content);
-            button.textContent = 'Copiado!';
-            button.dataset.copied = 'true';
+            copyLabel.textContent = '✓ Copiado!';
+            copyBtn.dataset.fusing = 'true';
           } catch (_) {
-            button.textContent = 'Falha ao copiar';
+            copyLabel.textContent = 'Falha ao copiar';
+            copyBtn.dataset.fusing = 'false';
           }
-          window.setTimeout(() => {
-            button.textContent = 'Copiar código';
-            button.dataset.copied = 'false';
+          fuseTimer = window.setTimeout(() => {
+            copyLabel.textContent = 'Copiar código';
+            copyBtn.dataset.fusing = 'false';
+            fuseTimer = null;
           }, 1800);
         });
         const savedTheme = safeStorageGet('livepad-theme');
