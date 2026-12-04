@@ -396,6 +396,53 @@
         font-size: 0.76rem;
         opacity: 0.85;
       }
+      .scrub-wrap {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+      }
+      .font-menu {
+        position: absolute;
+        top: calc(100% + 0.5rem);
+        left: 50%;
+        z-index: 20;
+        display: grid;
+        grid-template-columns: repeat(4, minmax(3rem, 1fr));
+        gap: 0.3rem;
+        padding: 0.45rem;
+        border: 1px solid var(--border);
+        border-radius: 0.75rem;
+        background: var(--surface);
+        box-shadow: 0 14px 36px rgba(2, 6, 23, 0.38);
+        transform: translateX(-50%);
+      }
+      .font-menu[hidden] {
+        display: none;
+      }
+      .font-menu .font-option {
+        min-height: 2rem;
+        padding: 0.25rem 0.4rem;
+        border: 1px solid transparent;
+        border-radius: 0.45rem;
+        background: var(--raised);
+        color: var(--text);
+        font:
+          600 0.78rem/1 ui-monospace,
+          SFMono-Regular,
+          Consolas,
+          monospace;
+        text-align: center;
+        cursor: pointer;
+      }
+      .font-menu .font-option:hover {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+      .font-menu .font-option[aria-selected='true'] {
+        border-color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 22%, var(--raised));
+        color: var(--accent);
+      }
       .fuse-button {
         position: relative;
         overflow: hidden;
@@ -675,24 +722,33 @@
             <label for="language" class="visually-hidden">Linguagem do código</label>
             <select id="language" aria-label="Linguagem do código"></select>
           </span>
-          <span class="gooey-item">
+          <span class="gooey-item scrub-wrap">
             <div
               id="fontScrub"
               class="scrub-field"
               role="spinbutton"
               tabindex="0"
-              aria-label="Tamanho da fonte: arraste horizontalmente ou use as setas"
+              aria-label="Tamanho da fonte: clique para escolher ou arraste horizontalmente"
+              aria-haspopup="listbox"
+              aria-expanded="false"
               aria-valuemin="11"
               aria-valuemax="24"
               aria-valuenow="15"
               data-scrubbing="false"
-              title="Arraste para os lados, use as setas ou dê duplo clique para resetar"
+              title="Clique para escolher o tamanho, arraste para os lados ou dê duplo clique para resetar"
             >
               <span class="scrub-fill" aria-hidden="true"></span>
               <span class="scrub-label">Aa</span>
               <span class="scrub-value" id="fontValue">15px</span>
               <span class="scrub-arrows" aria-hidden="true">↔</span>
             </div>
+            <div
+              id="fontMenu"
+              class="font-menu"
+              role="listbox"
+              aria-label="Selecionar tamanho da fonte"
+              hidden
+            ></div>
           </span>
           <span class="gooey-item">
             <button id="wrap" type="button" aria-pressed="false">Quebra de linha</button>
@@ -1152,6 +1208,7 @@
         const gooeyPill = document.getElementById('gooeyPill');
         const fontScrub = document.getElementById('fontScrub');
         const fontValue = document.getElementById('fontValue');
+        const fontMenu = document.getElementById('fontMenu');
         const wrapBtn = document.getElementById('wrap');
         const themeBtn = document.getElementById('theme');
         const copyBtn = document.getElementById('copy');
@@ -1276,7 +1333,32 @@
           root.dataset.fontSize = String(currentFontSize);
           fontValue.textContent = currentFontSize + 'px';
           fontScrub.setAttribute('aria-valuenow', String(currentFontSize));
+          fontMenu.querySelectorAll('.font-option').forEach((opt) => {
+            opt.setAttribute('aria-selected', String(Number(opt.dataset.size) === currentFontSize));
+          });
           safeStorageSet('livepad-font-size', String(currentFontSize));
+        }
+
+        function setFontMenuOpen(open) {
+          fontMenu.hidden = !open;
+          fontScrub.setAttribute('aria-expanded', String(open));
+        }
+
+        for (let sz = 11; sz <= 24; sz += 1) {
+          const opt = document.createElement('button');
+          opt.type = 'button';
+          opt.className = 'font-option';
+          opt.role = 'option';
+          opt.dataset.size = String(sz);
+          opt.textContent = sz + 'px';
+          opt.setAttribute('aria-selected', String(sz === currentFontSize));
+          opt.addEventListener('click', (event) => {
+            event.stopPropagation();
+            applyFontSize(sz);
+            setFontMenuOpen(false);
+            fontScrub.focus();
+          });
+          fontMenu.appendChild(opt);
         }
 
         function applyWrap(enabled) {
@@ -1289,10 +1371,12 @@
         let scrubStartX = 0;
         let scrubStartSize = currentFontSize;
         let scrubbing = false;
+        let didDrag = false;
 
         fontScrub.addEventListener('pointerdown', (event) => {
           if (event.button !== 0) return;
           scrubbing = true;
+          didDrag = false;
           scrubStartX = event.clientX;
           scrubStartSize = currentFontSize;
           fontScrub.dataset.scrubbing = 'true';
@@ -1301,21 +1385,48 @@
         });
         fontScrub.addEventListener('pointermove', (event) => {
           if (!scrubbing) return;
-          const deltaSteps = Math.trunc((event.clientX - scrubStartX) / 8);
+          const dx = event.clientX - scrubStartX;
+          if (Math.abs(dx) > 4) {
+            didDrag = true;
+            setFontMenuOpen(false);
+          }
+          if (!didDrag) return;
+          const deltaSteps = Math.trunc(dx / 8);
           const nextSize = scrubStartSize + deltaSteps;
           if (nextSize !== currentFontSize) applyFontSize(nextSize);
         });
-        function endScrub(event) {
+        function endScrub(event, isCancel) {
           if (!scrubbing) return;
           scrubbing = false;
           fontScrub.dataset.scrubbing = 'false';
           if (event && fontScrub.hasPointerCapture(event.pointerId)) {
             fontScrub.releasePointerCapture(event.pointerId);
           }
+          if (!isCancel && !didDrag) {
+            setFontMenuOpen(fontMenu.hidden);
+          }
         }
-        fontScrub.addEventListener('pointerup', endScrub);
-        fontScrub.addEventListener('pointercancel', endScrub);
-        fontScrub.addEventListener('dblclick', () => applyFontSize(15));
+        fontScrub.addEventListener('pointerup', (event) => endScrub(event, false));
+        fontScrub.addEventListener('pointercancel', (event) => endScrub(event, true));
+        fontScrub.addEventListener('dblclick', () => {
+          applyFontSize(15);
+          setFontMenuOpen(false);
+        });
+        document.addEventListener('pointerdown', (event) => {
+          if (
+            !fontMenu.hidden &&
+            !fontMenu.contains(event.target) &&
+            !fontScrub.contains(event.target)
+          ) {
+            setFontMenuOpen(false);
+          }
+        });
+        document.addEventListener('keydown', (event) => {
+          if (event.key === 'Escape' && !fontMenu.hidden) {
+            setFontMenuOpen(false);
+            fontScrub.focus();
+          }
+        });
         fontScrub.addEventListener(
           'wheel',
           (event) => {
@@ -1337,6 +1448,9 @@
           } else if (event.key === 'End') {
             event.preventDefault();
             applyFontSize(24);
+          } else if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            setFontMenuOpen(fontMenu.hidden);
           }
         });
 
