@@ -8,7 +8,7 @@ import type { ValidatedTarget } from '../../src/domain/types/target';
 import { SyncEngine } from '../../src/application/services/sync-engine';
 import { PrivacyGuardService } from '../../src/application/services/privacy-guard';
 import { RetryPolicy } from '../../src/application/services/retry-policy';
-import { ConflictError, NetworkError } from '../../src/domain/errors';
+import { ConflictError, NetworkError, TimeoutError } from '../../src/domain/errors';
 import { createDocumentSnapshot } from '../../src/domain/entities/document-snapshot';
 
 class FakeClock implements Clock {
@@ -67,9 +67,14 @@ const document: PinnedDocumentRef = {
 
 class MockPublishingProvider implements PublishingProvider {
   readonly id = 'mock';
-  reads: Array<{ target: ValidatedTarget; options?: { signal?: AbortSignal } }> = [];
+  reads: Array<{
+    target: ValidatedTarget;
+    options?: { lastModified?: number; signal?: AbortSignal };
+  }> = [];
   publishes: Array<{ content: string; force: boolean; at: number }> = [];
+  publishLastModified: number[] = [];
   remoteBody = '';
+  remoteLastModified = 7;
   publishImpl: (() => Promise<PublishResult>) | null = null;
   clock: Clock;
 
@@ -93,16 +98,26 @@ class MockPublishingProvider implements PublishingProvider {
       minSyncIntervalMs: 5500,
     };
   }
-  async read(readTarget: ValidatedTarget): Promise<ReadResult> {
-    this.reads.push({ target: readTarget });
-    return { changed: true, body: this.remoteBody, lastModified: 7, status: 200, latencyMs: 0 };
+  async read(
+    readTarget: ValidatedTarget,
+    options?: { lastModified?: number; signal?: AbortSignal },
+  ): Promise<ReadResult> {
+    this.reads.push({ target: readTarget, options });
+    return {
+      changed: true,
+      body: this.remoteBody,
+      lastModified: this.remoteLastModified,
+      status: 200,
+      latencyMs: 0,
+    };
   }
   async publish(
     _target: ValidatedTarget,
     content: string,
-    options: { force: boolean },
+    options: { force: boolean; lastModified: number },
   ): Promise<PublishResult> {
     this.publishes.push({ content, force: options.force, at: this.clock.now() });
+    this.publishLastModified.push(options.lastModified);
     if (this.publishImpl) return this.publishImpl();
     return {
       lastModified: this.publishes.length + 7,
@@ -188,6 +203,7 @@ describe('SyncEngine', () => {
     expect(snapshot.content).toBe('a\nb');
     expect(snapshot.sha256).toMatch(/^[a-f0-9]{64}$/);
     expect(snapshot.utf8Bytes).toBe(3);
+    expect(fixture.engine.session?.lastSyncedHash).toBe(snapshot.sha256);
   });
 
   it('ignora alterações em URI diferente da URI pinada', async () => {
@@ -223,6 +239,21 @@ describe('SyncEngine', () => {
     expect(fixture.provider.publishes).toHaveLength(2);
   });
 
+  it('preserva lastFlushAt global ao trocar de sessão no mesmo SyncEngine', async () => {
+    const fixture = engineFixture({ minIntervalMs: 10000 });
+    await start(fixture, 'first');
+    await fixture.clock.advance(1500);
+    expect(fixture.provider.publishes).toHaveLength(1);
+
+    fixture.engine.stop();
+    await start(fixture, 'second');
+    await fixture.clock.advance(9999);
+    expect(fixture.provider.publishes).toHaveLength(1);
+    await fixture.clock.advance(1);
+    expect(fixture.provider.publishes).toHaveLength(2);
+    expect(fixture.provider.publishes[1]?.at).toBe(11500);
+  });
+
   it('coalesce v1–v4 e mantém single-flight durante POST em andamento', async () => {
     const fixture = engineFixture({ minIntervalMs: 5500 });
     let resolveFirst!: (result: PublishResult) => void;
@@ -253,6 +284,47 @@ describe('SyncEngine', () => {
     await fixture.engine.forceOverwriteOnce();
     expect(fixture.provider.publishes).toEqual([{ content: 'local', force: true, at: 0 }]);
     expect(fixture.engine.session?.lastModified).toBe(8);
+    fixture.engine.handleDocumentChange(document.uri, 'later edit', 2);
+    await fixture.clock.advance(10000);
+    expect(fixture.provider.publishes).toHaveLength(2);
+    expect(fixture.provider.publishes[1]?.force).toBe(false);
+  });
+
+  it('aplica piso minIntervalMs ao forceOverwriteOnce após uma publicação', async () => {
+    const fixture = engineFixture({ minIntervalMs: 5500 });
+    await start(fixture, 'local');
+    fixture.provider.publishImpl = async () => {
+      throw new ConflictError('conflict');
+    };
+    await fixture.clock.advance(1500);
+    expect(fixture.engine.stateMachine.state).toBe('CONFLICT');
+
+    fixture.provider.publishImpl = null;
+    const forced = fixture.engine.forceOverwriteOnce();
+    await microtasks();
+    expect(fixture.provider.publishes).toHaveLength(1);
+    await fixture.clock.advance(5499);
+    expect(fixture.provider.publishes).toHaveLength(1);
+    await fixture.clock.advance(1);
+    await forced;
+    expect(fixture.provider.publishes).toHaveLength(2);
+    expect(fixture.provider.publishes[1]?.at).toBe(7000);
+    expect(fixture.provider.publishes[1]?.force).toBe(true);
+  });
+
+  it('revalida o snapshot mais recente no PrivacyGuard antes de sobrescrever', async () => {
+    let checks = 0;
+    const privacyGuard: PrivacyGuard = {
+      check: () => ({ allowed: ++checks < 3 }),
+    };
+    const fixture = engineFixture({ privacyGuard });
+    fixture.provider.remoteBody = 'remote';
+    await start(fixture, 'initial');
+    fixture.engine.handleDocumentChange(document.uri, 'latest', 2);
+
+    await expect(fixture.engine.forceOverwriteOnce()).rejects.toThrow();
+    expect(fixture.provider.publishes).toHaveLength(0);
+    expect(fixture.engine.stateMachine.state).toBe('BLOCKED');
   });
 
   it('bloqueia instructor_override antes do bootstrap e aceita depois', async () => {
@@ -273,7 +345,9 @@ describe('SyncEngine', () => {
     expect(fixture.engine.stateMachine.state).toBe('CONFLICT');
     expect(fixture.provider.publishes).toHaveLength(1);
     fixture.provider.publishImpl = null;
-    await fixture.engine.forceOverwriteOnce();
+    const forceOverwrite = fixture.engine.forceOverwriteOnce();
+    await fixture.clock.advance(10000);
+    await forceOverwrite;
     expect(fixture.provider.publishes).toHaveLength(2);
     expect(fixture.provider.publishes[1]?.force).toBe(true);
     expect(fixture.engine.stateMachine.state).toBe('SYNCED');
@@ -299,6 +373,79 @@ describe('SyncEngine', () => {
     await fixture.clock.advance(10000);
     expect(attempts).toBe(3);
     expect(fixture.engine.stateMachine.state).toBe('SYNCED');
+  });
+
+  it('coalesce edições durante o backoff sem encurtar o timer e publica o snapshot mais recente', async () => {
+    const fixture = engineFixture({
+      minIntervalMs: 5500,
+      retryPolicy: new RetryPolicy({ randomFn: () => 0 }),
+    });
+    fixture.provider.publishImpl = async () => {
+      throw new NetworkError('offline');
+    };
+    await start(fixture, 'v1');
+    await fixture.clock.advance(1500);
+    expect(fixture.provider.publishes).toHaveLength(1);
+
+    await fixture.clock.advance(2000);
+    fixture.engine.handleDocumentChange(document.uri, 'v2', 2);
+    await fixture.clock.advance(3499);
+    expect(fixture.provider.publishes).toHaveLength(1);
+
+    fixture.provider.publishImpl = null;
+    await fixture.clock.advance(1);
+    expect(fixture.provider.publishes).toHaveLength(2);
+    expect(fixture.provider.publishes[1]?.content).toBe('v2');
+  });
+
+  it('reconcilia TimeoutError e evita POST duplicado se o remoto já recebeu o snapshot', async () => {
+    const fixture = engineFixture({
+      minIntervalMs: 5500,
+      retryPolicy: new RetryPolicy({ randomFn: () => 0 }),
+    });
+    fixture.provider.publishImpl = async () => {
+      fixture.provider.remoteBody = 'possibly published';
+      throw new TimeoutError('timeout');
+    };
+    await start(fixture, 'possibly published');
+    await fixture.clock.advance(1500);
+    expect(fixture.engine.stateMachine.state).toBe('OFFLINE');
+
+    fixture.provider.remoteLastModified = 18;
+    await fixture.clock.advance(5500);
+    expect(fixture.provider.reads).toHaveLength(2);
+    expect(fixture.provider.reads[1]?.options?.lastModified).toBe(0);
+    expect(fixture.provider.publishes).toHaveLength(1);
+    expect(fixture.engine.session?.lastModified).toBe(18);
+    expect(fixture.engine.session?.lastSyncedHash).toBe(
+      createDocumentSnapshot({
+        documentUri: document.uri,
+        content: 'possibly published',
+        version: 1,
+        capturedAt: 0,
+      }).sha256,
+    );
+    expect(fixture.engine.stateMachine.state).toBe('SYNCED');
+  });
+
+  it('reconcilia lastModified remoto antes de repetir POST após TimeoutError', async () => {
+    const fixture = engineFixture({
+      minIntervalMs: 5500,
+      retryPolicy: new RetryPolicy({ randomFn: () => 0 }),
+    });
+    fixture.provider.publishImpl = async () => {
+      throw new TimeoutError('timeout');
+    };
+    await start(fixture, 'retry after timeout');
+    await fixture.clock.advance(1500);
+    fixture.provider.remoteBody = 'other remote content';
+    fixture.provider.remoteLastModified = 42;
+    fixture.provider.publishImpl = null;
+
+    await fixture.clock.advance(10000);
+    expect(fixture.provider.publishes).toHaveLength(2);
+    expect(fixture.provider.publishLastModified[1]).toBe(42);
+    expect(fixture.provider.publishes[1]?.at).toBe(7000);
   });
 
   it('suspende em RATE_LIMITED sem retry em loop', async () => {
@@ -347,16 +494,35 @@ describe('SyncEngine', () => {
 
   it('não permite que resposta atrasada de sessão parada altere a nova sessão', async () => {
     const fixture = engineFixture();
-    const pendingReads: Array<(result: ReadResult) => void> = [];
-    fixture.provider.read = async () => new Promise((resolve) => pendingReads.push(resolve));
+    const pendingReads: Array<{
+      resolve: (result: ReadResult) => void;
+      signal?: AbortSignal;
+    }> = [];
+    fixture.provider.read = async (_readTarget, options) =>
+      new Promise((resolve) => pendingReads.push({ resolve, signal: options?.signal }));
     const oldStart = start(fixture, 'old');
+    await expect(start(fixture, 'reentrant')).rejects.toThrow(/estado STARTING/);
     fixture.engine.stop();
+    expect(pendingReads[0]?.signal?.aborted).toBe(true);
     const newStart = start(fixture, 'new');
-    pendingReads[0]?.({ changed: true, body: '', lastModified: 1, status: 200, latencyMs: 0 });
+    pendingReads[0]?.resolve({
+      changed: true,
+      body: '',
+      lastModified: 1,
+      status: 200,
+      latencyMs: 0,
+    });
     await microtasks();
     expect(fixture.engine.session?.id).toBe('session-2');
-    pendingReads[1]?.({ changed: true, body: '', lastModified: 2, status: 200, latencyMs: 0 });
-    await Promise.all([oldStart, newStart]);
+    pendingReads[1]?.resolve({
+      changed: true,
+      body: '',
+      lastModified: 2,
+      status: 200,
+      latencyMs: 0,
+    });
+    const [cancelled] = await Promise.all([oldStart, newStart]);
+    expect(cancelled.status).toBe('cancelled');
     expect(fixture.engine.session?.id).toBe('session-2');
     expect(fixture.engine.stateMachine.state).toBe('CONNECTED');
   });

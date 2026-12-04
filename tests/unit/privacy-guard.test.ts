@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { PrivacyGuardService } from '../../src/application/services/privacy-guard';
+import { scanSecrets } from '../../src/infrastructure/security/secret-scanner';
 import type { DocumentSnapshot } from '../../src/domain/types/sync';
 
 function snapshot(uri: string, content: string): DocumentSnapshot {
@@ -36,6 +37,24 @@ describe('PrivacyGuardService', () => {
     }
   });
 
+  it('normaliza caminhos Windows e limita secret/credential ao basename', () => {
+    const guard = new PrivacyGuardService();
+    expect(
+      guard.check(snapshot(String.raw`file:///workspace\\.ssh\\id_ed25519`, 'texto')).reasonCode,
+    ).toBe('SENSITIVE_PATH');
+    expect(
+      guard.check(snapshot(String.raw`file:///workspace\\.aws\\credentials`, 'texto')).reasonCode,
+    ).toBe('SENSITIVE_PATH');
+    expect(
+      guard.check(snapshot('file:///workspace/docs/secrets/examples.ts', 'texto educacional'))
+        .allowed,
+    ).toBe(true);
+    expect(
+      guard.check(snapshot('file:///workspace/docs/credential-management/lesson.ts', 'texto'))
+        .allowed,
+    ).toBe(true);
+  });
+
   it('permite padrões sensíveis adicionais no construtor', () => {
     const guard = new PrivacyGuardService({ additionalSensitivePatterns: ['*.private'] });
 
@@ -58,6 +77,14 @@ describe('PrivacyGuardService', () => {
     expect(output).not.toContain(secret);
   });
 
+  it('exige comprimento mínimo seguro para padrões curtos como sk-', () => {
+    const guard = new PrivacyGuardService();
+    expect(guard.check(snapshot('file:///workspace/note.ts', 'sk-short12')).allowed).toBe(true);
+    expect(
+      guard.check(snapshot('file:///workspace/note.ts', `sk-${'a'.repeat(20)}`)).reasonCode,
+    ).toBe('SECRET_DETECTED');
+  });
+
   it('aprova código educacional limpo', () => {
     const result = new PrivacyGuardService().check(
       snapshot(
@@ -75,6 +102,19 @@ describe('PrivacyGuardService', () => {
 
     expect(result.allowed).toBe(false);
     expect(result.reasonCode).toBe('CONTENT_TOO_LARGE');
+  });
+
+  it('valida o tamanho antes de procurar segredos', () => {
+    const guard = new PrivacyGuardService({ maxBytes: 32 });
+    const result = guard.check(snapshot('file:///workspace/note.txt', `ghp_${'a'.repeat(100)}`));
+
+    expect(result.reasonCode).toBe('CONTENT_TOO_LARGE');
+  });
+
+  it('escaneia uma linha única adversarial de 64 KiB sem backtracking patológico', () => {
+    const nearMatch = `password='${'a'.repeat(65526)}`;
+    expect(nearMatch).toHaveLength(65536);
+    expect(scanSecrets(nearMatch)).toEqual([]);
   });
 
   it('bloqueia excedente após serialização URL-encoded', () => {

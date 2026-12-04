@@ -20,6 +20,7 @@ export interface RetryPolicyOptions {
   readonly maxRetries?: number;
   readonly initialDelayMs?: number;
   readonly maxDelayMs?: number;
+  readonly minDelayMs?: number;
   readonly randomFn?: () => number;
 }
 
@@ -27,12 +28,14 @@ export class RetryPolicy {
   private readonly maxRetries: number;
   private readonly initialDelayMs: number;
   private readonly maxDelayMs: number;
+  private readonly minDelayMs: number;
   private readonly randomFn: () => number;
 
   constructor(options: RetryPolicyOptions = {}) {
     this.maxRetries = options.maxRetries ?? 3;
     this.initialDelayMs = options.initialDelayMs ?? 5000;
-    this.maxDelayMs = options.maxDelayMs ?? 120000;
+    this.minDelayMs = Math.max(5500, options.minDelayMs ?? 5500);
+    this.maxDelayMs = Math.max(this.minDelayMs, options.maxDelayMs ?? 120000);
     this.randomFn = options.randomFn ?? Math.random;
   }
 
@@ -64,9 +67,10 @@ export class RetryPolicy {
       this.initialDelayMs * 2 ** Math.max(0, attempt - 1),
     );
     const random = Math.min(1, Math.max(0, this.randomFn()));
+    const equalJitter = Math.floor(exponential / 2 + (exponential / 2) * random);
     return {
       shouldRetry: true,
-      delayMs: Math.min(this.maxDelayMs, Math.floor(exponential * random)),
+      delayMs: Math.min(this.maxDelayMs, Math.max(this.minDelayMs, equalJitter)),
       targetState: network ? 'OFFLINE' : 'ERROR',
     };
   }

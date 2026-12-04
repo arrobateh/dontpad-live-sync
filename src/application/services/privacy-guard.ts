@@ -53,9 +53,13 @@ function uriPath(uri: string): string {
 function isSensitivePath(path: string, patterns: readonly string[]): boolean {
   const normalizedPath = path.replace(/\\/g, '/').replace(/^\/+/, '').toLowerCase();
   const segments = normalizedPath.split('/').filter(Boolean);
+  const basename = segments.at(-1) ?? '';
 
   return patterns.some((pattern) => {
     const normalizedPattern = pattern.replace(/\\/g, '/').toLowerCase();
+    if (normalizedPattern === '*secret*' || normalizedPattern === '*credential*') {
+      return globToRegExp(normalizedPattern).test(basename);
+    }
     if (normalizedPattern.includes('/')) {
       const escaped = normalizedPattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
       return new RegExp(`(?:^|/)${escaped}$`, 'i').test(normalizedPath);

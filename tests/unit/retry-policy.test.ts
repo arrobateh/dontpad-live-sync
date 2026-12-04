@@ -26,7 +26,7 @@ describe('RetryPolicy', () => {
     const policy = new RetryPolicy({ randomFn: () => 1 });
     expect(policy.decide(new NetworkError('offline'), 1)).toEqual({
       shouldRetry: true,
-      delayMs: 5000,
+      delayMs: 5500,
       targetState: 'OFFLINE',
     });
     expect(policy.decide(new NetworkError('offline'), 2).delayMs).toBe(10000);
@@ -37,11 +37,20 @@ describe('RetryPolicy', () => {
     });
   });
 
+  it('usa Equal Jitter com piso rígido mesmo quando a aleatoriedade é zero', () => {
+    const policy = new RetryPolicy({ randomFn: () => 0 });
+    expect(policy.decide(new NetworkError('offline'), 1).delayMs).toBe(5500);
+    expect(policy.decide(new NetworkError('offline'), 2).delayMs).toBe(5500);
+
+    const customFloor = new RetryPolicy({ minDelayMs: 8000, maxDelayMs: 9000, randomFn: () => 0 });
+    expect(customFloor.decide(new NetworkError('offline'), 1).delayMs).toBe(8000);
+  });
+
   it('reconhece falhas 5xx transitórias, mas não erros desconhecidos', () => {
     const policy = new RetryPolicy({ randomFn: () => 0.5, maxDelayMs: 6000 });
     expect(policy.decide({ statusCode: 503 }, 1)).toEqual({
       shouldRetry: true,
-      delayMs: 2500,
+      delayMs: 5500,
       targetState: 'ERROR',
     });
     expect(policy.decide(new Error('unknown'), 1).shouldRetry).toBe(false);

@@ -7,6 +7,8 @@ export interface SyncSchedulerOptions {
   readonly minIntervalMs?: number;
   readonly maxWaitMs?: number;
   readonly clock?: Clock;
+  readonly getLastFlushAt?: () => number;
+  readonly onFlushStart?: (timestamp: number) => void;
   readonly onFlush: (snapshot: DocumentSnapshot) => Promise<void> | void;
 }
 
@@ -23,6 +25,8 @@ export class SyncScheduler {
   private readonly debounceMs: number;
   private readonly minIntervalMs: number;
   private readonly maxWaitMs: number;
+  private readonly getLastFlushAt: () => number;
+  private readonly onFlushStart: (timestamp: number) => void;
   private readonly onFlush: SyncSchedulerOptions['onFlush'];
   private pending: DocumentSnapshot | null = null;
   private debounceTimer: TimerHandle | null = null;
@@ -39,6 +43,8 @@ export class SyncScheduler {
     this.debounceMs = options.debounceMs ?? 1500;
     this.minIntervalMs = Math.max(5500, options.minIntervalMs ?? 10000);
     this.maxWaitMs = options.maxWaitMs ?? 15000;
+    this.getLastFlushAt = options.getLastFlushAt ?? (() => this.lastFlushAt);
+    this.onFlushStart = options.onFlushStart ?? ((timestamp) => (this.lastFlushAt = timestamp));
     this.onFlush = options.onFlush;
   }
 
@@ -94,7 +100,7 @@ export class SyncScheduler {
 
   private requestFlush(): void {
     if (this.disposed || !this.pending || SUSPENDED_STATES.has(this.state) || this.inFlight) return;
-    const allowedAt = this.lastFlushAt + this.minIntervalMs;
+    const allowedAt = this.getLastFlushAt() + this.minIntervalMs;
     const wait = Math.max(0, allowedAt - this.clock.now());
     if (wait > 0) {
       this.clearTimer('interval');
@@ -111,7 +117,9 @@ export class SyncScheduler {
     this.pending = null;
     this.firstPendingAt = null;
     this.inFlight = true;
-    this.lastFlushAt = this.clock.now();
+    const flushStartedAt = this.clock.now();
+    this.lastFlushAt = flushStartedAt;
+    this.onFlushStart(flushStartedAt);
     try {
       await this.onFlush(snapshot);
     } finally {

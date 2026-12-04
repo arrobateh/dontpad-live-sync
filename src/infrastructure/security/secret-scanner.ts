@@ -18,7 +18,7 @@ const SECRET_RULES: readonly SecretRule[] = [
     category: 'access-token',
     pattern: /\bghp_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b/,
   },
-  { ruleId: 'openai-token', category: 'access-token', pattern: /\bsk-[A-Za-z0-9_-]{8,}\b/ },
+  { ruleId: 'openai-token', category: 'access-token', pattern: /\bsk-[A-Za-z0-9_-]{20,}\b/ },
   { ruleId: 'slack-token', category: 'access-token', pattern: /\bxox[baprs]-[A-Za-z0-9-]{8,}\b/ },
   {
     ruleId: 'jwt-token',

@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { ConflictError, RateLimitedError, SensitiveDocumentError } from '../../domain/errors';
+import {
+  ConflictError,
+  RateLimitedError,
+  SensitiveDocumentError,
+  TimeoutError,
+} from '../../domain/errors';
 import { createDocumentSnapshot } from '../../domain/entities/document-snapshot';
 import { SyncSession } from '../../domain/entities/sync-session';
 import { SyncStateMachine } from '../../domain/entities/sync-state-machine';
@@ -10,7 +15,7 @@ import type {
   SyncState,
 } from '../../domain/types/sync';
 import type { ValidatedTarget } from '../../domain/types/target';
-import type { Clock } from '../../ports/clock';
+import type { Clock, TimerHandle } from '../../ports/clock';
 import { systemClock } from '../../ports/clock';
 import type { Logger } from '../../ports/logger';
 import type { PrivacyGuard } from '../../ports/privacy-guard';
@@ -52,7 +57,11 @@ export class SyncEngine {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private attempt = 0;
   private stopped = true;
-  private forceOnce = false;
+  private lastFlushAt = Number.NEGATIVE_INFINITY;
+  private readonly minIntervalMs: number;
+  private retryNeedsReconciliation = false;
+  private forceOverwriteInProgress = false;
+  private forceWait: { timer: TimerHandle; resolve: () => void } | null = null;
   private overwriteConfirmationRequired = false;
 
   constructor(dependencies: SyncEngineDependencies) {
@@ -63,6 +72,7 @@ export class SyncEngine {
     this.retryPolicy = dependencies.retryPolicy ?? new RetryPolicy();
     this.sessionIdFactory = dependencies.sessionIdFactory ?? randomUUID;
     this.schedulerOptions = dependencies.scheduler;
+    this.minIntervalMs = Math.max(5500, dependencies.scheduler?.minIntervalMs ?? 10000);
     this.scheduler = this.createScheduler();
   }
 
@@ -72,7 +82,13 @@ export class SyncEngine {
     initialContent: string;
     initialVersion: number;
     allowOverwriteExisting?: boolean;
-  }): Promise<{ status: 'started' | 'needs_confirmation'; remoteHasContent?: boolean }> {
+  }): Promise<{
+    status: 'started' | 'needs_confirmation' | 'cancelled';
+    remoteHasContent?: boolean;
+  }> {
+    if (this.stateMachine.state !== 'IDLE') {
+      throw new Error(`Não é possível iniciar uma sessão no estado ${this.stateMachine.state}.`);
+    }
     const local = createDocumentSnapshot({
       documentUri: params.document.uri,
       content: params.initialContent,
@@ -110,7 +126,7 @@ export class SyncEngine {
         signal: requestController.signal,
       });
       if (!this.isCurrent(startedSession) || requestController.signal.aborted)
-        return { status: 'started' };
+        return { status: 'cancelled' };
       const remoteContent = remote.body.replace(/\r\n?/g, '\n');
       if (
         remoteContent !== '' &&
@@ -138,9 +154,11 @@ export class SyncEngine {
         requestController.signal.aborted ||
         this.isAbort(error)
       )
-        return { status: 'started' };
+        return { status: 'cancelled' };
       this.handleError(error, local, startedSession);
       throw error;
+    } finally {
+      if (this.controller === requestController) this.controller = null;
     }
   }
 
@@ -156,12 +174,15 @@ export class SyncEngine {
     const result = this.privacyGuard.check(snapshot);
     if (!result.allowed) {
       this.abortCurrentRequest();
+      this.clearRetryTimer();
+      this.retryNeedsReconciliation = false;
       this.scheduler.cancel();
       this.transition('BLOCKED', 'privacy_guard');
       this.scheduler.setState('BLOCKED');
       return;
     }
     this.latestSnapshot = snapshot;
+    if (this.retryTimer !== null) return;
     if (
       this.stateMachine.state === 'PAUSED' ||
       this.stateMachine.state === 'CONFLICT' ||
@@ -179,6 +200,8 @@ export class SyncEngine {
     const result = this.privacyGuard.check(snapshot);
     if (!result.allowed) {
       this.abortCurrentRequest();
+      this.clearRetryTimer();
+      this.retryNeedsReconciliation = false;
       this.transition('BLOCKED', 'privacy_guard');
       this.scheduler.setState('BLOCKED');
       return;
@@ -200,8 +223,7 @@ export class SyncEngine {
   pause(): void {
     if (this.stopped || this.stateMachine.state === 'PAUSED') return;
     this.abortCurrentRequest();
-    if (this.retryTimer !== null) this.clock.clearTimeout(this.retryTimer);
-    this.retryTimer = null;
+    this.clearRetryTimer();
     this.transition('PAUSED', 'user_pause');
     this.scheduler.setState('PAUSED');
   }
@@ -214,7 +236,10 @@ export class SyncEngine {
         : 'CONNECTED';
     this.transition(next, 'user_resume');
     this.scheduler.setState(next);
-    if (next === 'PENDING' && this.latestSnapshot) this.scheduler.schedule(this.latestSnapshot);
+    if (next === 'PENDING' && this.latestSnapshot) {
+      if (this.retryNeedsReconciliation) void this.runRetry(this.session.id, this.latestSnapshot);
+      else this.scheduler.schedule(this.latestSnapshot);
+    }
   }
 
   stop(): void {
@@ -222,8 +247,14 @@ export class SyncEngine {
     this.stopped = true;
     this.activeSessionId = null;
     this.abortCurrentRequest();
-    if (this.retryTimer !== null) this.clock.clearTimeout(this.retryTimer);
-    this.retryTimer = null;
+    if (this.forceWait !== null) {
+      this.clock.clearTimeout(this.forceWait.timer);
+      const finishWait = this.forceWait.resolve;
+      this.forceWait = null;
+      finishWait();
+    }
+    this.clearRetryTimer();
+    this.retryNeedsReconciliation = false;
     this.scheduler.dispose();
     if (this.stateMachine.state !== 'STOPPING') this.transition('STOPPING', 'user_stop');
     this.transition('IDLE', 'stop_complete');
@@ -234,47 +265,64 @@ export class SyncEngine {
 
   async forceOverwriteOnce(): Promise<void> {
     const session = this.session;
-    const snapshot = this.latestSnapshot;
-    if (!session || !snapshot || this.stateMachine.state !== 'CONFLICT' || this.stopped) {
+    if (
+      !session ||
+      !this.latestSnapshot ||
+      this.stateMachine.state !== 'CONFLICT' ||
+      this.stopped ||
+      this.forceOverwriteInProgress
+    ) {
       throw new Error('forceOverwriteOnce só está disponível em estado CONFLICT.');
     }
     if (!session.bootstrapped && !this.overwriteConfirmationRequired) {
       throw new Error('A sobrescrita exige um bootstrap remoto concluído.');
     }
-    if (!this.privacyGuard.check(snapshot).allowed) {
-      this.abortCurrentRequest();
-      this.scheduler.cancel();
-      this.transition('BLOCKED', 'privacy_guard');
-      this.scheduler.setState('BLOCKED');
-      throw new SensitiveDocumentError(
-        'O documento foi bloqueado pela verificação de privacidade.',
-      );
-    }
-    if (!session.bootstrapped) session.markBootstrapped(session.lastModified);
-    this.forceOnce = true;
-    this.transition('SYNCING', 'one_click_force_overwrite');
-    this.scheduler.setState('SYNCING');
+
+    this.forceOverwriteInProgress = true;
     const sessionId = session.id;
-    const requestController = new AbortController();
-    this.controller = requestController;
     try {
-      const result = await this.provider.publish(session.target, snapshot.content, {
-        lastModified: session.lastModified,
-        force: true,
-        signal: requestController.signal,
-      });
-      if (!this.isCurrent(sessionId) || requestController.signal.aborted) return;
-      session.recordPublished(result.lastModified, snapshot.sha256, this.clock.now());
-      this.overwriteConfirmationRequired = false;
-      this.transition('SYNCED', 'force_overwrite_complete');
-      this.scheduler.setState('SYNCED');
-    } catch (error) {
-      if (!this.isCurrent(sessionId) || requestController.signal.aborted || this.isAbort(error))
-        return;
-      this.handleError(error, snapshot, sessionId);
-      throw error;
+      await this.waitForMinInterval();
+      if (!this.isCurrent(sessionId) || this.stateMachine.state !== 'CONFLICT') return;
+      const snapshot = this.latestSnapshot;
+      if (!snapshot || !this.privacyGuard.check(snapshot).allowed) {
+        this.abortCurrentRequest();
+        this.scheduler.cancel();
+        this.transition('BLOCKED', 'privacy_guard');
+        this.scheduler.setState('BLOCKED');
+        throw new SensitiveDocumentError(
+          'O documento foi bloqueado pela verificação de privacidade.',
+        );
+      }
+      if (!session.bootstrapped) session.markBootstrapped(session.lastModified);
+      this.transition('SYNCING', 'one_click_force_overwrite');
+      this.scheduler.setState('SYNCING');
+      const requestController = new AbortController();
+      this.controller = requestController;
+      this.lastFlushAt = this.clock.now();
+      try {
+        const result = await this.provider.publish(session.target, snapshot.content, {
+          lastModified: session.lastModified,
+          force: true,
+          signal: requestController.signal,
+        });
+        if (!this.isCurrent(sessionId) || requestController.signal.aborted) return;
+        session.recordPublished(result.lastModified, snapshot.sha256, this.clock.now());
+        this.overwriteConfirmationRequired = false;
+        const nextState = this.latestSnapshot?.sha256 === snapshot.sha256 ? 'SYNCED' : 'PENDING';
+        this.transition(nextState, 'force_overwrite_complete');
+        this.scheduler.setState(nextState);
+        if (nextState === 'PENDING' && this.latestSnapshot)
+          this.scheduler.schedule(this.latestSnapshot);
+      } catch (error) {
+        if (!this.isCurrent(sessionId) || requestController.signal.aborted || this.isAbort(error))
+          return;
+        this.handleError(error, snapshot, sessionId, true);
+        throw error;
+      } finally {
+        if (this.controller === requestController) this.controller = null;
+      }
     } finally {
-      this.forceOnce = false;
+      this.forceOverwriteInProgress = false;
     }
   }
 
@@ -284,10 +332,31 @@ export class SyncEngine {
     else this.session.setSafePolicy();
   }
 
+  private clearRetryTimer(): void {
+    if (this.retryTimer !== null) this.clock.clearTimeout(this.retryTimer);
+    this.retryTimer = null;
+  }
+
+  private async waitForMinInterval(): Promise<void> {
+    const wait = this.lastFlushAt + this.minIntervalMs - this.clock.now();
+    if (wait <= 0) return;
+    await new Promise<void>((resolve) => {
+      const timer = this.clock.setTimeout(() => {
+        this.forceWait = null;
+        resolve();
+      }, wait);
+      this.forceWait = { timer, resolve };
+    });
+  }
+
   private createScheduler(): SyncScheduler {
     return new SyncScheduler({
       ...this.schedulerOptions,
       clock: this.clock,
+      getLastFlushAt: () => this.lastFlushAt,
+      onFlushStart: (timestamp) => {
+        this.lastFlushAt = timestamp;
+      },
       onFlush: (snapshot) => this.flush(snapshot),
     });
   }
@@ -299,6 +368,7 @@ export class SyncEngine {
     }
     this.stopped = false;
     this.attempt = 0;
+    this.retryNeedsReconciliation = false;
     this.overwriteConfirmationRequired = false;
     this.scheduler.dispose();
     this.scheduler = this.createScheduler();
@@ -323,7 +393,7 @@ export class SyncEngine {
     try {
       const result = await this.provider.publish(session.target, snapshot.content, {
         lastModified: session.lastModified,
-        force: this.forceOnce || session.conflictPolicy === 'instructor_override',
+        force: session.conflictPolicy === 'instructor_override',
         signal: requestController.signal,
       });
       if (!this.isCurrent(sessionId) || requestController.signal.aborted) return;
@@ -335,23 +405,24 @@ export class SyncEngine {
     } catch (error) {
       if (!this.isCurrent(sessionId) || requestController.signal.aborted || this.isAbort(error))
         return;
-      this.handleError(error, snapshot, sessionId);
+      this.handleError(error, snapshot, sessionId, true);
     }
   }
 
-  private handleError(error: unknown, snapshot: DocumentSnapshot, sessionId: string): void {
+  private handleError(
+    error: unknown,
+    snapshot: DocumentSnapshot,
+    sessionId: string,
+    publishFailed = false,
+  ): void {
     const decision = this.retryPolicy.decide(error, this.attempt + 1);
     if (decision.shouldRetry) {
       this.attempt += 1;
+      this.retryNeedsReconciliation = publishFailed && error instanceof TimeoutError;
       this.transition(decision.targetState, 'transient_publish_error');
       this.scheduler.setState(decision.targetState);
       this.retryTimer = this.clock.setTimeout(() => {
-        if (!this.isCurrent(sessionId)) return;
-        this.retryTimer = null;
-        this.transition('PENDING', 'retry_due');
-        this.scheduler.setState('PENDING');
-        this.scheduler.schedule(snapshot);
-        this.scheduler.triggerNow();
+        void this.runRetry(sessionId, snapshot);
       }, decision.delayMs);
       this.logger.warn('Falha transitória de sincronização; nova tentativa agendada.', {
         attempt: this.attempt,
@@ -371,6 +442,51 @@ export class SyncEngine {
     } else {
       this.logger.error('Sincronização interrompida após erro.', { state: decision.targetState });
     }
+  }
+
+  private async runRetry(sessionId: string, fallbackSnapshot: DocumentSnapshot): Promise<void> {
+    if (!this.isCurrent(sessionId)) return;
+    this.retryTimer = null;
+    const session = this.session;
+    if (!session) return;
+
+    if (this.retryNeedsReconciliation) {
+      const requestController = new AbortController();
+      this.controller = requestController;
+      try {
+        const remote = await this.provider.read(session.target, {
+          lastModified: 0,
+          signal: requestController.signal,
+        });
+        if (!this.isCurrent(sessionId) || requestController.signal.aborted) return;
+        this.retryNeedsReconciliation = false;
+        session.recordRemoteRead(remote.lastModified);
+        const remoteContent = remote.body.replace(/\r\n?/g, '\n');
+        const latest = this.latestSnapshot ?? fallbackSnapshot;
+        if (remoteContent === latest.content) {
+          session.recordRemoteMatch(latest.sha256);
+          this.attempt = 0;
+          this.transition('SYNCED', 'timeout_reconciled_remote_match');
+          this.scheduler.setState('SYNCED');
+          return;
+        }
+      } catch (error) {
+        if (!this.isCurrent(sessionId) || requestController.signal.aborted || this.isAbort(error))
+          return;
+        this.handleError(error, this.latestSnapshot ?? fallbackSnapshot, sessionId);
+        if (this.retryTimer !== null) this.retryNeedsReconciliation = true;
+        return;
+      } finally {
+        if (this.controller === requestController) this.controller = null;
+      }
+    }
+
+    if (!this.isCurrent(sessionId)) return;
+    const latest = this.latestSnapshot ?? fallbackSnapshot;
+    this.transition('PENDING', 'retry_due');
+    this.scheduler.setState('PENDING');
+    this.scheduler.schedule(latest);
+    this.scheduler.triggerNow();
   }
 
   private transition(next: SyncState, reason: string): void {
