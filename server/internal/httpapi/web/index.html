@@ -27,6 +27,48 @@
         --line: rgba(148, 163, 184, 0.045);
         --font-size: 15px;
       }
+      :root[data-font-size='11'] {
+        --font-size: 11px;
+      }
+      :root[data-font-size='12'] {
+        --font-size: 12px;
+      }
+      :root[data-font-size='13'] {
+        --font-size: 13px;
+      }
+      :root[data-font-size='14'] {
+        --font-size: 14px;
+      }
+      :root[data-font-size='15'] {
+        --font-size: 15px;
+      }
+      :root[data-font-size='16'] {
+        --font-size: 16px;
+      }
+      :root[data-font-size='17'] {
+        --font-size: 17px;
+      }
+      :root[data-font-size='18'] {
+        --font-size: 18px;
+      }
+      :root[data-font-size='19'] {
+        --font-size: 19px;
+      }
+      :root[data-font-size='20'] {
+        --font-size: 20px;
+      }
+      :root[data-font-size='21'] {
+        --font-size: 21px;
+      }
+      :root[data-font-size='22'] {
+        --font-size: 22px;
+      }
+      :root[data-font-size='23'] {
+        --font-size: 23px;
+      }
+      :root[data-font-size='24'] {
+        --font-size: 24px;
+      }
       :root[data-theme='light'] {
         color-scheme: light;
         --bg: #f6f8fa;
@@ -175,6 +217,11 @@
       #language {
         max-width: 11.5rem;
       }
+      button[aria-pressed='true'] {
+        border-color: var(--accent);
+        background: color-mix(in srgb, var(--accent) 18%, var(--raised));
+        color: var(--accent);
+      }
       .copy-button {
         border-color: #0284c7;
         background: #0369a1;
@@ -253,7 +300,8 @@
         tab-size: 4;
       }
       #codeLines.wrapped {
-        min-width: 100%;
+        min-width: 0;
+        width: 100%;
       }
       .code-row {
         display: grid;
@@ -393,7 +441,7 @@
           ><span id="editorPath">/</span>
         </div>
         <div class="code-scroll" id="codeScroll">
-          <div id="code" aria-label="Conteúdo do código"></div>
+          <div id="codeLines" aria-label="Conteúdo do código"></div>
         </div>
       </section>
       <footer class="footer">
@@ -402,7 +450,7 @@
     </main>
     <script nonce="{{LIVEPAD_NONCE}}">
       (() => {
-        const codeLines = document.getElementById('code');
+        const codeLines = document.getElementById('codeLines');
         const title = document.getElementById('title');
         const editorPath = document.getElementById('editorPath');
         const status = document.getElementById('status');
@@ -722,7 +770,7 @@
         }
         function render() {
           while (codeLines.firstChild) codeLines.removeChild(codeLines.firstChild);
-          codeLines.classList.toggle('wrapped', safeStorageGet('livepad-wrap') === 'true');
+          codeLines.classList.toggle('wrapped', wrapEnabled);
           if (!content) {
             const empty = document.createElement('div');
             empty.className = 'empty-state';
@@ -808,27 +856,32 @@
           refreshLanguageMenu();
           render();
         });
+        let currentFontSize = Number.parseInt(safeStorageGet('livepad-font-size') || '15', 10);
+        if (!Number.isFinite(currentFontSize)) currentFontSize = 15;
+        currentFontSize = Math.max(11, Math.min(24, currentFontSize));
+        let wrapEnabled = safeStorageGet('livepad-wrap') === 'true';
+
+        function applyFontSize(size) {
+          currentFontSize = Math.max(11, Math.min(24, size));
+          root.dataset.fontSize = String(currentFontSize);
+          safeStorageSet('livepad-font-size', String(currentFontSize));
+        }
+
+        function applyWrap(enabled) {
+          wrapEnabled = Boolean(enabled);
+          codeLines.classList.toggle('wrapped', wrapEnabled);
+          document.getElementById('wrap').setAttribute('aria-pressed', String(wrapEnabled));
+          safeStorageSet('livepad-wrap', String(wrapEnabled));
+        }
+
         document.getElementById('fontDown').addEventListener('click', () => {
-          const size = Math.max(
-            11,
-            Number.parseInt(safeStorageGet('livepad-font-size') || '15', 10) - 1,
-          );
-          root.style.setProperty('--font-size', size + 'px');
-          safeStorageSet('livepad-font-size', String(size));
+          applyFontSize(currentFontSize - 1);
         });
         document.getElementById('fontUp').addEventListener('click', () => {
-          const size = Math.min(
-            24,
-            Number.parseInt(safeStorageGet('livepad-font-size') || '15', 10) + 1,
-          );
-          root.style.setProperty('--font-size', size + 'px');
-          safeStorageSet('livepad-font-size', String(size));
+          applyFontSize(currentFontSize + 1);
         });
-        document.getElementById('wrap').addEventListener('click', (event) => {
-          const enabled = !codeLines.classList.contains('wrapped');
-          codeLines.classList.toggle('wrapped', enabled);
-          event.currentTarget.setAttribute('aria-pressed', String(enabled));
-          safeStorageSet('livepad-wrap', String(enabled));
+        document.getElementById('wrap').addEventListener('click', () => {
+          applyWrap(!wrapEnabled);
         });
         document.getElementById('theme').addEventListener('click', () => {
           const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -851,12 +904,8 @@
         });
         const savedTheme = safeStorageGet('livepad-theme');
         if (savedTheme === 'light' || savedTheme === 'dark') root.dataset.theme = savedTheme;
-        const savedSize = Number.parseInt(safeStorageGet('livepad-font-size') || '', 10);
-        if (Number.isFinite(savedSize))
-          root.style.setProperty('--font-size', Math.max(11, Math.min(24, savedSize)) + 'px');
-        const savedWrap = safeStorageGet('livepad-wrap') === 'true';
-        codeLines.classList.toggle('wrapped', savedWrap);
-        document.getElementById('wrap').setAttribute('aria-pressed', String(savedWrap));
+        applyFontSize(currentFontSize);
+        applyWrap(wrapEnabled);
         const displayPath = '/' + (path || 'LivePad');
         title.textContent = displayPath;
         editorPath.textContent = displayPath;

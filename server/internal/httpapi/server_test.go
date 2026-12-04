@@ -304,7 +304,7 @@ func TestPageHTMLHasCSPAndRoot(t *testing.T) {
 	fixture := newTestServer(t, "")
 	response := request(t, http.MethodGet, fixture.server.URL+"/class/lesson", "", nil)
 	body := string(readBody(t, response))
-	if response.StatusCode != http.StatusOK || !strings.Contains(body, `id="code"`) || !strings.Contains(body, "textContent") {
+	if response.StatusCode != http.StatusOK || !strings.Contains(body, `id="codeLines"`) || !strings.Contains(body, "textContent") {
 		t.Fatal("pad route should serve the read-only HTML page")
 	}
 	policy := response.Header.Get("Content-Security-Policy")
