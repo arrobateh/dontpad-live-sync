@@ -69,3 +69,11 @@ O relatório de Fase 0 observou 429 em página distinta. Portanto, a arquitetura
 ## Fontes
 
 [PRD](PRD.md) §§10–14; [ADR-0001](adr/0001-dontpad-integration.md); [ADR-0002](adr/0002-target-endpoint-selection.md); [relatório de viabilidade](reports/phase-0-viability-report.md).
+
+## Evolução Multi-provedor e Servidor LivePad (Go)
+
+A extensão atualmente roteia publicações via `ProviderRegistry` (`src/infrastructure/providers/provider-registry.ts`) entre:
+- **`LivePadProvider` (`livepad`, padrão no manifesto):** comunica-se com `https://pad.xuxaserver.live/` ou servidores self-hosted compatíveis HTTPS (com bloqueio anti-SSRF contra `localhost`/IPs privados), usando `PUT /api/v1/pads/{path}` com *claim-on-first-write* e tokens por página no `SecretStorage`.
+- **`DontpadProvider` (`dontpad`, opcional):** comunica-se com `https://api.dontpad.com` sob as salvaguardas da ADR-0001.
+
+O diretório `server/` contém o servidor Go 1.24 (stdlib pura) com API v1, SSE em tempo real, TTL de 10 dias, cache limitado em memória + persistência atômica por hash SHA-256 e página web somente leitura com CSP estrita com nonce.

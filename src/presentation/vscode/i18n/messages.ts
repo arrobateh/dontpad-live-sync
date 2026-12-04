@@ -116,7 +116,7 @@ export const messages = {
   stateBlocked: () => t('Blocked by privacy guard'),
   stateError: () => t('Error'),
   stateStopping: () => t('Stopping'),
-  statusLabel: (state: string) => t('Dontpad live sync: {0}', state),
+  statusLabel: (state: string) => t('Open Dontpad Live Sync status — {0}', state),
   statusTooltip: (state: string) =>
     t('Dontpad live sync state: {0}. Document contents and page secrets are not displayed.', state),
 } as const;

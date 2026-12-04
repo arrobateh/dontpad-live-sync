@@ -41,7 +41,7 @@ export class StatusBarController implements vscode.Disposable {
     this.item.tooltip = messages.statusTooltip(description);
     this.item.accessibilityInformation = {
       label: messages.statusLabel(description),
-      role: 'status',
+      role: 'button',
     };
   }
 

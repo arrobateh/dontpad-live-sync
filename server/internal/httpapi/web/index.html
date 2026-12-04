@@ -8,23 +8,29 @@
     <style nonce="{{LIVEPAD_NONCE}}">
       :root {
         color-scheme: dark;
-        --bg: #0f172a;
+        --bg: #0b1120;
         --surface: #111827;
         --raised: #1e293b;
-        --text: #e2e8f0;
-        --muted: #9aa9bd;
-        --border: #334155;
+        --text: #f1f5f9;
+        --muted: #cbd5e1;
+        --border: #70829a;
         --accent: #7dd3fc;
-        --keyword: #c792ea;
-        --string: #c3e88d;
-        --comment: #8492a6;
-        --number: #f78c6c;
-        --type: #82aaff;
-        --function: #ffcb6b;
-        --tag: #f07178;
-        --operator: #89ddff;
-        --gutter: #64748b;
-        --line: rgba(148, 163, 184, 0.045);
+        --pressed-bg: #0c4a6e;
+        --pressed-text: #e0f2fe;
+        --pressed-border: #38bdf8;
+        --copied-bg: #14532d;
+        --copied-text: #dcfce7;
+        --copied-border: #4ade80;
+        --keyword: #d8b4fe;
+        --string: #bef264;
+        --comment: #94a3b8;
+        --number: #fdba74;
+        --type: #fde047;
+        --function: #93c5fd;
+        --tag: #fda4af;
+        --operator: #67e8f9;
+        --gutter: #a3b3c6;
+        --line: rgba(148, 163, 184, 0.05);
         --font-size: 15px;
       }
       :root[data-font-size='11'] {
@@ -115,24 +121,35 @@
         color-scheme: light;
         --bg: #f6f8fa;
         --surface: #ffffff;
-        --raised: #f6f8fa;
-        --text: #1f2328;
-        --muted: #59636e;
-        --border: #d0d7de;
-        --accent: #0969da;
-        --keyword: #8250df;
+        --raised: #eef2f7;
+        --text: #0f172a;
+        --muted: #475569;
+        --border: #64748b;
+        --accent: #0369a1;
+        --pressed-bg: #e0f2fe;
+        --pressed-text: #075985;
+        --pressed-border: #0369a1;
+        --copied-bg: #dcfce7;
+        --copied-text: #14532d;
+        --copied-border: #15803d;
+        --keyword: #6d28d9;
         --string: #0a3069;
-        --comment: #6e7781;
+        --comment: #4b5563;
         --number: #0550ae;
-        --type: #953800;
-        --function: #6639ba;
+        --type: #9a3412;
+        --function: #5b21b6;
         --tag: #116329;
-        --operator: #0550ae;
-        --gutter: #8c959f;
-        --line: rgba(31, 35, 40, 0.035);
+        --operator: #0369a1;
+        --gutter: #525f72;
+        --line: rgba(15, 23, 42, 0.035);
       }
       * {
         box-sizing: border-box;
+      }
+      html,
+      body {
+        max-width: 100%;
+        overflow-x: clip;
       }
       body {
         min-width: 320px;
@@ -210,10 +227,11 @@
         display: inline-flex;
         align-items: center;
         flex-wrap: wrap;
+        max-width: 100%;
         gap: 0.35rem;
         padding: 0.32rem;
         border: 1px solid var(--border);
-        border-radius: 999px;
+        border-radius: 1.5rem;
         background: color-mix(in srgb, var(--raised) 82%, var(--bg));
         box-shadow:
           inset 0 1px 0 rgba(255, 255, 255, 0.05),
@@ -330,118 +348,73 @@
         outline-offset: 2px;
       }
       .gooey-nav button[aria-pressed='true'] {
-        border-color: color-mix(in srgb, var(--accent) 55%, transparent);
-        background: color-mix(in srgb, var(--accent) 16%, transparent);
-        color: var(--accent);
+        border-color: var(--pressed-border);
+        background: var(--pressed-bg);
+        color: var(--pressed-text);
+        font-weight: 600;
       }
       .scrub-field {
         position: relative;
         display: inline-flex;
         align-items: center;
-        gap: 0.42rem;
+        gap: 0.25rem;
         min-height: 2.2rem;
-        padding: 0.32rem 0.78rem;
-        border: 1px solid color-mix(in srgb, var(--border) 80%, transparent);
+        padding: 0 0.3rem 0 0.65rem;
+        border: 1px solid var(--border);
         border-radius: 999px;
-        background: color-mix(in srgb, var(--surface) 65%, transparent);
+        background: var(--surface);
         color: var(--text);
         font:
           500 0.8rem/1.2 system-ui,
           sans-serif;
-        cursor: ew-resize;
-        user-select: none;
-        touch-action: none;
         overflow: hidden;
         transition:
           border-color 160ms ease,
           box-shadow 160ms ease;
       }
       .scrub-field:hover,
+      .scrub-field:focus-within,
       .scrub-field[data-scrubbing='true'] {
-        border-color: var(--accent);
-        box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
+        border-color: var(--pressed-border);
+        box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 22%, transparent);
       }
       .scrub-fill {
         position: absolute;
         inset: 0;
         z-index: 0;
-        background: color-mix(in srgb, var(--accent) 20%, transparent);
+        background: color-mix(in srgb, var(--accent) 14%, transparent);
         transform-origin: left center;
         transition: transform 90ms ease-out;
         pointer-events: none;
       }
-      .scrub-label,
-      .scrub-value,
-      .scrub-arrows {
+      .scrub-label {
         position: relative;
         z-index: 1;
-        pointer-events: none;
-      }
-      .scrub-label {
         color: var(--muted);
         font-weight: 650;
+        cursor: ew-resize;
+        user-select: none;
+        touch-action: none;
+        padding: 0.25rem 0.15rem;
       }
-      .scrub-value {
-        min-width: 2.45rem;
-        text-align: center;
-        font:
-          650 0.8rem/1 ui-monospace,
-          SFMono-Regular,
-          Consolas,
-          monospace;
-        color: var(--text);
-      }
-      .scrub-arrows {
-        color: var(--accent);
-        font-size: 0.76rem;
-        opacity: 0.85;
-      }
-      .scrub-wrap {
+      .gooey-nav .scrub-select {
         position: relative;
-        display: inline-flex;
-        align-items: center;
-      }
-      .font-menu {
-        position: absolute;
-        top: calc(100% + 0.5rem);
-        left: 50%;
-        z-index: 20;
-        display: grid;
-        grid-template-columns: repeat(4, minmax(3rem, 1fr));
-        gap: 0.3rem;
-        padding: 0.45rem;
-        border: 1px solid var(--border);
-        border-radius: 0.75rem;
-        background: var(--surface);
-        box-shadow: 0 14px 36px rgba(2, 6, 23, 0.38);
-        transform: translateX(-50%);
-      }
-      .font-menu[hidden] {
-        display: none;
-      }
-      .font-menu .font-option {
+        z-index: 1;
         min-height: 2rem;
-        padding: 0.25rem 0.4rem;
-        border: 1px solid transparent;
-        border-radius: 0.45rem;
-        background: var(--raised);
+        padding: 0.2rem 0.45rem 0.2rem 0.25rem;
+        border: none;
+        background: transparent;
         color: var(--text);
         font:
-          600 0.78rem/1 ui-monospace,
+          650 0.8rem/1.2 ui-monospace,
           SFMono-Regular,
           Consolas,
           monospace;
-        text-align: center;
         cursor: pointer;
       }
-      .font-menu .font-option:hover {
-        border-color: var(--accent);
-        color: var(--accent);
-      }
-      .font-menu .font-option[aria-selected='true'] {
-        border-color: var(--accent);
-        background: color-mix(in srgb, var(--accent) 22%, var(--raised));
-        color: var(--accent);
+      .gooey-nav #language {
+        border: 1px solid var(--border);
+        background: var(--surface);
       }
       .fuse-button {
         position: relative;
@@ -460,12 +433,9 @@
         border-color: var(--accent) !important;
       }
       .fuse-button[data-fusing='true'] {
-        border-color: transparent !important;
-        background: color-mix(in srgb, #22c55e 18%, var(--surface)) !important;
-        color: #86efac !important;
-      }
-      :root[data-theme='light'] .fuse-button[data-fusing='true'] {
-        color: #15803d !important;
+        border-color: var(--copied-border) !important;
+        background: var(--copied-bg) !important;
+        color: var(--copied-text) !important;
       }
       .fuse-svg {
         position: absolute;
@@ -561,7 +531,12 @@
         padding: 0.85rem 0;
         scrollbar-color: var(--border) transparent;
       }
+      .code-pre {
+        margin: 0;
+        padding: 0;
+      }
       #codeLines {
+        display: block;
         min-width: max-content;
         color: var(--text);
         font:
@@ -687,6 +662,43 @@
           animation-iteration-count: 1 !important;
         }
       }
+      @media (max-width: 480px) {
+        .gooey-nav {
+          width: 100%;
+          border-radius: 1rem;
+        }
+        .gooey-item {
+          max-width: 100%;
+        }
+        .gooey-nav select,
+        .gooey-nav button {
+          max-width: 100%;
+        }
+      }
+      @media (forced-colors: active) {
+        .gooey-nav,
+        .scrub-field,
+        .gooey-nav button,
+        .gooey-nav select,
+        .editor {
+          border: 1px solid ButtonText;
+          forced-color-adjust: auto;
+        }
+        .gooey-nav button[aria-pressed='true'],
+        .fuse-button[data-fusing='true'] {
+          border: 2px solid Highlight !important;
+          background: Highlight !important;
+          color: HighlightText !important;
+        }
+        .gooey-nav button:focus-visible,
+        .gooey-nav select:focus-visible {
+          outline: 2px solid Highlight;
+          outline-offset: 2px;
+        }
+        .gooey-layer {
+          display: none;
+        }
+      }
     </style>
   </head>
   <body>
@@ -710,11 +722,11 @@
         <h1 id="title">LivePad</h1>
       </div>
       <div class="toolbar">
-        <label class="status" id="status" role="status" aria-live="polite" data-connected="false"
+        <span class="status" id="status" data-connected="false"
           ><span class="dot" aria-hidden="true"></span
-          ><span id="statusText">Reconectando</span></label
+          ><span id="statusText">Reconectando</span></span
         >
-        <nav class="gooey-nav" id="gooeyNav" aria-label="Controles do editor">
+        <div role="group" class="gooey-nav" id="gooeyNav" aria-label="Controles do editor">
           <div class="gooey-layer" id="gooeyLayer" aria-hidden="true">
             <span class="gooey-pill" id="gooeyPill"></span>
           </div>
@@ -722,39 +734,29 @@
             <label for="language" class="visually-hidden">Linguagem do código</label>
             <select id="language" aria-label="Linguagem do código"></select>
           </span>
-          <span class="gooey-item scrub-wrap">
-            <div
-              id="fontScrub"
-              class="scrub-field"
-              role="spinbutton"
-              tabindex="0"
-              aria-label="Tamanho da fonte: clique para escolher ou arraste horizontalmente"
-              aria-haspopup="listbox"
-              aria-expanded="false"
-              aria-valuemin="11"
-              aria-valuemax="24"
-              aria-valuenow="15"
-              data-scrubbing="false"
-              title="Clique para escolher o tamanho, arraste para os lados ou dê duplo clique para resetar"
-            >
+          <span class="gooey-item">
+            <div class="scrub-field" id="fontScrub" data-scrubbing="false">
               <span class="scrub-fill" aria-hidden="true"></span>
-              <span class="scrub-label">Aa</span>
-              <span class="scrub-value" id="fontValue">15px</span>
-              <span class="scrub-arrows" aria-hidden="true">↔</span>
+              <label
+                for="fontSize"
+                class="scrub-label"
+                id="fontScrubHandle"
+                title="Arraste para os lados ou selecione o tamanho da fonte"
+                >Aa</label
+              >
+              <select id="fontSize" class="scrub-select" aria-label="Tamanho da fonte"></select>
             </div>
-            <div
-              id="fontMenu"
-              class="font-menu"
-              role="listbox"
-              aria-label="Selecionar tamanho da fonte"
-              hidden
-            ></div>
+          </span>
+          <span class="gooey-item">
+            <button id="pauseUpdates" type="button" aria-pressed="false">
+              Pausar atualizações
+            </button>
           </span>
           <span class="gooey-item">
             <button id="wrap" type="button" aria-pressed="false">Quebra de linha</button>
           </span>
           <span class="gooey-item">
-            <button id="theme" type="button" aria-label="Alternar tema claro/escuro">Tema</button>
+            <button id="theme" type="button" aria-pressed="true">Tema escuro</button>
           </span>
           <span class="gooey-item">
             <button id="copy" class="fuse-button" type="button" data-fusing="false">
@@ -778,17 +780,24 @@
               <span class="fuse-label" id="copyLabel">Copiar código</span>
             </button>
           </span>
-        </nav>
+        </div>
       </div>
+      <div
+        id="liveAnnouncer"
+        class="visually-hidden"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+      ></div>
     </header>
     <main>
-      <section class="editor" aria-label="Código compartilhado">
+      <section class="editor" aria-labelledby="editorPath">
         <div class="editor-head">
           <span class="traffic" aria-hidden="true"><i></i><i></i><i></i></span
           ><span id="editorPath">/</span>
         </div>
         <div class="code-scroll" id="codeScroll">
-          <div id="codeLines" aria-label="Conteúdo do código"></div>
+          <pre class="code-pre"><code id="codeLines"></code></pre>
         </div>
       </section>
       <footer class="footer">
@@ -1150,8 +1159,58 @@
           refreshLanguageMenu();
           render();
         }
-        function apply(pad) {
+        const liveAnnouncer = document.getElementById('liveAnnouncer');
+        const pauseBtn = document.getElementById('pauseUpdates');
+        const gooeyNav = document.getElementById('gooeyNav');
+        const gooeyLayer = document.getElementById('gooeyLayer');
+        const gooeyPill = document.getElementById('gooeyPill');
+        const fontScrub = document.getElementById('fontScrub');
+        const fontScrubHandle = document.getElementById('fontScrubHandle');
+        const fontSizeSelect = document.getElementById('fontSize');
+        const wrapBtn = document.getElementById('wrap');
+        const themeBtn = document.getElementById('theme');
+        const copyBtn = document.getElementById('copy');
+        const copyLabel = document.getElementById('copyLabel');
+        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+        const systemLight = window.matchMedia('(prefers-color-scheme: light)');
+
+        let updatesPaused = false;
+        let pendingPad = null;
+        let lastContentAnnounceAt = 0;
+        let announceClearTimer = null;
+        let lastPillRect = null;
+        let fuseTimer = null;
+
+        function announce(message) {
+          if (!liveAnnouncer || !message) return;
+          if (announceClearTimer !== null) {
+            window.clearTimeout(announceClearTimer);
+            announceClearTimer = null;
+          }
+          liveAnnouncer.textContent = '';
+          window.setTimeout(() => {
+            liveAnnouncer.textContent = message;
+          }, 20);
+          announceClearTimer = window.setTimeout(() => {
+            liveAnnouncer.textContent = '';
+            announceClearTimer = null;
+          }, 4000);
+        }
+
+        function updatePauseButtonLabel() {
+          pauseBtn.setAttribute('aria-pressed', String(updatesPaused));
+          if (!updatesPaused) {
+            pauseBtn.textContent = 'Pausar atualizações';
+          } else if (pendingPad !== null) {
+            pauseBtn.textContent = 'Retomar (nova versão)';
+          } else {
+            pauseBtn.textContent = 'Retomar atualizações';
+          }
+        }
+
+        function applyNow(pad, announceMode) {
           if (!pad || typeof pad.content !== 'string') return;
+          const changed = pad.content !== content;
           content = pad.content;
           if (typeof pad.languageId === 'string') updateLanguage(pad.languageId);
           else render();
@@ -1163,59 +1222,74 @@
               minute: '2-digit',
               second: '2-digit',
             }).format(lastUpdated);
+          if (announceMode === 'resume') {
+            announce('Atualizações retomadas. Código atualizado.');
+            lastContentAnnounceAt = Date.now();
+          } else if (announceMode === 'live' && changed) {
+            const now = Date.now();
+            if (now - lastContentAnnounceAt >= 15000) {
+              announce('Código atualizado.');
+              lastContentAnnounceAt = now;
+            }
+          }
         }
+
+        function apply(pad, source) {
+          if (!pad || typeof pad.content !== 'string') return;
+          if (updatesPaused) {
+            if (pad.content !== content || pad.languageId !== receivedLanguage) {
+              pendingPad = pad;
+              updatePauseButtonLabel();
+            }
+            return;
+          }
+          applyNow(pad, source === 'sse' ? 'live' : 'silent');
+        }
+
         async function fallbackRead() {
           try {
             const response = await fetch(endpoint, { headers: { Accept: 'application/json' } });
-            if (response.ok) apply(await response.json());
+            if (response.ok) apply(await response.json(), 'initial');
           } catch (_) {
             /* A próxima reconexão tentará novamente. */
           }
         }
+
         function connect() {
           if (!path) return;
           fallbackRead();
           eventSource = new EventSource(endpoint + '/events');
+          let hasOpenedOnce = false;
           eventSource.addEventListener('pad', (event) => {
             try {
-              apply(JSON.parse(event.data));
+              apply(JSON.parse(event.data), 'sse');
             } catch (_) {
               /* Ignora evento inválido. */
             }
           });
           eventSource.onopen = () => {
+            const wasDisconnected = status.dataset.connected === 'false';
             status.dataset.connected = 'true';
             statusText.textContent = 'Ao vivo';
+            if (hasOpenedOnce && wasDisconnected) {
+              announce('Conexão ao vivo restabelecida.');
+            }
+            hasOpenedOnce = true;
             if (polling) {
               clearInterval(polling);
               polling = undefined;
             }
           };
           eventSource.onerror = () => {
+            const wasConnected = status.dataset.connected === 'true';
             status.dataset.connected = 'false';
             statusText.textContent = 'Reconectando';
+            if (wasConnected) {
+              announce('Conexão interrompida. Tentando reconectar.');
+            }
             if (!polling) polling = setInterval(fallbackRead, 5000);
           };
         }
-        languageSelect.addEventListener('change', () => {
-          manualLanguage = languageSelect.value !== 'auto';
-          language = manualLanguage ? normalizeLanguage(languageSelect.value) : receivedLanguage;
-          refreshLanguageMenu();
-          render();
-        });
-        const gooeyNav = document.getElementById('gooeyNav');
-        const gooeyLayer = document.getElementById('gooeyLayer');
-        const gooeyPill = document.getElementById('gooeyPill');
-        const fontScrub = document.getElementById('fontScrub');
-        const fontValue = document.getElementById('fontValue');
-        const fontMenu = document.getElementById('fontMenu');
-        const wrapBtn = document.getElementById('wrap');
-        const themeBtn = document.getElementById('theme');
-        const copyBtn = document.getElementById('copy');
-        const copyLabel = document.getElementById('copyLabel');
-        const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
-        let lastPillRect = null;
-        let fuseTimer = null;
 
         function moveGooeyPill(target, burst) {
           if (!target || !gooeyNav || !gooeyPill) return;
@@ -1311,54 +1385,23 @@
           lastPillRect = null;
         });
 
+        for (let sz = 11; sz <= 24; sz += 1) {
+          const opt = document.createElement('option');
+          opt.value = String(sz);
+          opt.textContent = sz + 'px';
+          fontSizeSelect.appendChild(opt);
+        }
+
         let currentFontSize = Number.parseInt(safeStorageGet('livepad-font-size') || '15', 10);
         if (!Number.isFinite(currentFontSize)) currentFontSize = 15;
         currentFontSize = Math.max(11, Math.min(24, currentFontSize));
         let wrapEnabled = safeStorageGet('livepad-wrap') === 'true';
 
         function applyFontSize(size) {
-          const clamped = Math.max(11, Math.min(24, size));
-          if (clamped !== size && !reducedMotion.matches) {
-            const nudge = size > 24 ? 3 : -3;
-            fontScrub.animate(
-              [
-                { transform: 'translateX(0px)' },
-                { transform: 'translateX(' + nudge + 'px)' },
-                { transform: 'translateX(0px)' },
-              ],
-              { duration: 180, easing: 'ease-out' },
-            );
-          }
-          currentFontSize = clamped;
+          currentFontSize = Math.max(11, Math.min(24, size));
           root.dataset.fontSize = String(currentFontSize);
-          fontValue.textContent = currentFontSize + 'px';
-          fontScrub.setAttribute('aria-valuenow', String(currentFontSize));
-          fontMenu.querySelectorAll('.font-option').forEach((opt) => {
-            opt.setAttribute('aria-selected', String(Number(opt.dataset.size) === currentFontSize));
-          });
+          fontSizeSelect.value = String(currentFontSize);
           safeStorageSet('livepad-font-size', String(currentFontSize));
-        }
-
-        function setFontMenuOpen(open) {
-          fontMenu.hidden = !open;
-          fontScrub.setAttribute('aria-expanded', String(open));
-        }
-
-        for (let sz = 11; sz <= 24; sz += 1) {
-          const opt = document.createElement('button');
-          opt.type = 'button';
-          opt.className = 'font-option';
-          opt.role = 'option';
-          opt.dataset.size = String(sz);
-          opt.textContent = sz + 'px';
-          opt.setAttribute('aria-selected', String(sz === currentFontSize));
-          opt.addEventListener('click', (event) => {
-            event.stopPropagation();
-            applyFontSize(sz);
-            setFontMenuOpen(false);
-            fontScrub.focus();
-          });
-          fontMenu.appendChild(opt);
         }
 
         function applyWrap(enabled) {
@@ -1368,100 +1411,87 @@
           safeStorageSet('livepad-wrap', String(wrapEnabled));
         }
 
+        function applyTheme(theme, persist) {
+          const resolved = theme === 'light' ? 'light' : 'dark';
+          root.dataset.theme = resolved;
+          themeBtn.setAttribute('aria-pressed', String(resolved === 'dark'));
+          if (persist) safeStorageSet('livepad-theme', resolved);
+        }
+
+        fontSizeSelect.addEventListener('change', () => {
+          applyFontSize(Number.parseInt(fontSizeSelect.value, 10));
+        });
+
         let scrubStartX = 0;
         let scrubStartSize = currentFontSize;
         let scrubbing = false;
-        let didDrag = false;
-
-        fontScrub.addEventListener('pointerdown', (event) => {
+        fontScrubHandle.addEventListener('pointerdown', (event) => {
           if (event.button !== 0) return;
           scrubbing = true;
-          didDrag = false;
           scrubStartX = event.clientX;
           scrubStartSize = currentFontSize;
           fontScrub.dataset.scrubbing = 'true';
-          fontScrub.setPointerCapture(event.pointerId);
+          fontScrubHandle.setPointerCapture(event.pointerId);
           event.preventDefault();
         });
-        fontScrub.addEventListener('pointermove', (event) => {
+        fontScrubHandle.addEventListener('pointermove', (event) => {
           if (!scrubbing) return;
-          const dx = event.clientX - scrubStartX;
-          if (Math.abs(dx) > 4) {
-            didDrag = true;
-            setFontMenuOpen(false);
-          }
-          if (!didDrag) return;
-          const deltaSteps = Math.trunc(dx / 8);
+          const deltaSteps = Math.trunc((event.clientX - scrubStartX) / 8);
           const nextSize = scrubStartSize + deltaSteps;
           if (nextSize !== currentFontSize) applyFontSize(nextSize);
         });
-        function endScrub(event, isCancel) {
+        function endScrub(event) {
           if (!scrubbing) return;
           scrubbing = false;
           fontScrub.dataset.scrubbing = 'false';
-          if (event && fontScrub.hasPointerCapture(event.pointerId)) {
-            fontScrub.releasePointerCapture(event.pointerId);
-          }
-          if (!isCancel && !didDrag) {
-            setFontMenuOpen(fontMenu.hidden);
+          if (event && fontScrubHandle.hasPointerCapture(event.pointerId)) {
+            fontScrubHandle.releasePointerCapture(event.pointerId);
           }
         }
-        fontScrub.addEventListener('pointerup', (event) => endScrub(event, false));
-        fontScrub.addEventListener('pointercancel', (event) => endScrub(event, true));
-        fontScrub.addEventListener('dblclick', () => {
-          applyFontSize(15);
-          setFontMenuOpen(false);
+        fontScrubHandle.addEventListener('pointerup', endScrub);
+        fontScrubHandle.addEventListener('pointercancel', endScrub);
+        fontScrubHandle.addEventListener('dblclick', () => applyFontSize(15));
+
+        languageSelect.addEventListener('change', () => {
+          manualLanguage = languageSelect.value !== 'auto';
+          language = manualLanguage ? normalizeLanguage(languageSelect.value) : receivedLanguage;
+          refreshLanguageMenu();
+          render();
         });
-        document.addEventListener('pointerdown', (event) => {
-          if (
-            !fontMenu.hidden &&
-            !fontMenu.contains(event.target) &&
-            !fontScrub.contains(event.target)
-          ) {
-            setFontMenuOpen(false);
-          }
-        });
-        document.addEventListener('keydown', (event) => {
-          if (event.key === 'Escape' && !fontMenu.hidden) {
-            setFontMenuOpen(false);
-            fontScrub.focus();
-          }
-        });
-        fontScrub.addEventListener(
-          'wheel',
-          (event) => {
-            event.preventDefault();
-            applyFontSize(currentFontSize + (event.deltaY < 0 ? 1 : -1));
-          },
-          { passive: false },
-        );
-        fontScrub.addEventListener('keydown', (event) => {
-          if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
-            event.preventDefault();
-            applyFontSize(currentFontSize + 1);
-          } else if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
-            event.preventDefault();
-            applyFontSize(currentFontSize - 1);
-          } else if (event.key === 'Home') {
-            event.preventDefault();
-            applyFontSize(11);
-          } else if (event.key === 'End') {
-            event.preventDefault();
-            applyFontSize(24);
-          } else if (event.key === 'Enter' || event.key === ' ') {
-            event.preventDefault();
-            setFontMenuOpen(fontMenu.hidden);
+
+        pauseBtn.addEventListener('click', () => {
+          updatesPaused = !updatesPaused;
+          if (updatesPaused) {
+            updatePauseButtonLabel();
+            announce('Atualizações pausadas. O código exibido permanece congelado.');
+          } else {
+            const toApply = pendingPad;
+            pendingPad = null;
+            updatePauseButtonLabel();
+            if (toApply !== null) {
+              applyNow(toApply, 'resume');
+            } else {
+              announce('Atualizações retomadas.');
+            }
           }
         });
 
         wrapBtn.addEventListener('click', () => {
           applyWrap(!wrapEnabled);
         });
+
         themeBtn.addEventListener('click', () => {
-          const theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
-          root.dataset.theme = theme;
-          safeStorageSet('livepad-theme', theme);
+          const next = root.dataset.theme === 'dark' ? 'light' : 'dark';
+          applyTheme(next, true);
         });
+
+        systemLight.addEventListener('change', (event) => {
+          const saved = safeStorageGet('livepad-theme');
+          if (saved !== 'light' && saved !== 'dark') {
+            applyTheme(event.matches ? 'light' : 'dark', false);
+          }
+        });
+
         copyBtn.addEventListener('click', async () => {
           if (fuseTimer !== null) {
             window.clearTimeout(fuseTimer);
@@ -1473,9 +1503,11 @@
             await navigator.clipboard.writeText(content);
             copyLabel.textContent = '✓ Copiado!';
             copyBtn.dataset.fusing = 'true';
+            announce('Código copiado para a área de transferência.');
           } catch (_) {
             copyLabel.textContent = 'Falha ao copiar';
             copyBtn.dataset.fusing = 'false';
+            announce('Não foi possível copiar o código.');
           }
           fuseTimer = window.setTimeout(() => {
             copyLabel.textContent = 'Copiar código';
@@ -1483,13 +1515,20 @@
             fuseTimer = null;
           }, 1800);
         });
+
         const savedTheme = safeStorageGet('livepad-theme');
-        if (savedTheme === 'light' || savedTheme === 'dark') root.dataset.theme = savedTheme;
+        if (savedTheme === 'light' || savedTheme === 'dark') {
+          applyTheme(savedTheme, false);
+        } else {
+          applyTheme(systemLight.matches ? 'light' : 'dark', false);
+        }
         applyFontSize(currentFontSize);
         applyWrap(wrapEnabled);
+        updatePauseButtonLabel();
         const displayPath = '/' + (path || 'LivePad');
         title.textContent = displayPath;
         editorPath.textContent = displayPath;
+        document.title = displayPath + ' — LivePad';
         refreshLanguageMenu();
         render();
         connect();

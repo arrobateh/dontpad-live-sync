@@ -57,3 +57,8 @@ Atualizações seguintes exigem `Authorization: Bearer <writeToken>`, validado e
 - [ADR-0001 — Integração com Dontpad](0001-dontpad-integration.md)
 - [ADR-0002 — Seleção de provedor e endpoint de destino](0002-target-endpoint-selection.md)
 - [`server/README.md`](../../server/README.md) — implementação e deploy do LivePad v1.
+
+## Histórico vs. Estado Atual
+
+- **Decisão inicial (histórica):** token global único via `LIVEPAD_WRITE_TOKEN`.
+- **Estado atual implementado:** substituído por *claim-on-first-write* (token automático por página armazenado apenas como hash SHA-256 no servidor e por URL com hash no `SecretStorage` do VS Code), TTL padrão de 10 dias (`240h`), cache limitado em memória (200 pads), teto global (2.000 pads), rate limit na criação por IP (10/hora) e interface web acessível (WCAG 2.2 A/AA como referência, incluindo pausa/retomada local de atualizações, `<select>` nativo de fonte e `<pre><code>`).
