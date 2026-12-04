@@ -38,17 +38,20 @@ export class LivepadHttpStatusError extends DontpadLiveSyncError {
 
 export interface LivePadProviderOptions {
   readonly httpClient?: HttpClient;
-  readonly getWriteToken: () => Promise<string | undefined>;
+  readonly getWriteToken: (targetKey: string) => Promise<string | undefined>;
+  readonly saveWriteToken: (targetKey: string, token: string) => Promise<void>;
 }
 
 export class LivePadProvider implements PublishingProvider {
   readonly id = 'livepad';
   private readonly httpClient: HttpClient;
-  private readonly getWriteToken: () => Promise<string | undefined>;
+  private readonly getWriteToken: (targetKey: string) => Promise<string | undefined>;
+  private readonly saveWriteToken: (targetKey: string, token: string) => Promise<void>;
 
   constructor(options: LivePadProviderOptions) {
     this.httpClient = options.httpClient ?? new HttpClient();
     this.getWriteToken = options.getWriteToken;
+    this.saveWriteToken = options.saveWriteToken;
   }
 
   getEndpointPresets() {
@@ -115,10 +118,7 @@ export class LivePadProvider implements PublishingProvider {
     if (!Number.isSafeInteger(options.lastModified) || options.lastModified < 0) {
       throw new InvalidTargetError('A versão esperada deve ser um inteiro seguro não negativo.');
     }
-    const token = await this.getWriteToken();
-    if (typeof token !== 'string' || token.trim().length === 0) {
-      throw new UnauthorizedEndpointError('Configure o token de escrita do LivePad.');
-    }
+    const token = await this.getWriteToken(validTarget.canonicalUrl);
     const bytes = utf8Bytes(content);
     if (bytes > LIVEPAD_MAX_PAYLOAD_BYTES) {
       throw new PayloadLimitError(
@@ -128,13 +128,16 @@ export class LivePadProvider implements PublishingProvider {
     }
 
     const startedAt = this.httpClient.now();
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json;charset=UTF-8',
+    };
+    if (typeof token === 'string' && token.trim().length > 0) {
+      headers.Authorization = `Bearer ${token}`;
+    }
     const response = await this.httpClient.putText(
       `${validTarget.baseUrl}api/v1/pads/${validTarget.pagePath}`,
       {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          'Content-Type': 'application/json;charset=UTF-8',
-        },
+        headers,
         body: JSON.stringify({
           content,
           expectedVersion: options.lastModified,
@@ -144,7 +147,7 @@ export class LivePadProvider implements PublishingProvider {
       { signal: options.signal, timeoutMs: options.timeoutMs },
     );
 
-    if (response.status === 200) {
+    if (response.status === 200 || response.status === 201) {
       let data: unknown;
       try {
         data = JSON.parse(response.text);
@@ -162,6 +165,9 @@ export class LivePadProvider implements PublishingProvider {
           'A resposta de publicação do LivePad tem versão inválida.',
           'invalid_response',
         );
+      }
+      if (typeof data.writeToken === 'string' && data.writeToken.trim().length > 0) {
+        await this.saveWriteToken(validTarget.canonicalUrl, data.writeToken);
       }
       return {
         lastModified: data.version,
@@ -199,8 +205,19 @@ export class LivePadProvider implements PublishingProvider {
   private throwForStatus(response: HttpTextResponse): never {
     const { status, headers } = response;
     if (status === 409) throw new ConflictError('O conteúdo remoto mudou desde a última leitura.');
-    if (status === 401 || status === 403 || status === 503) {
+    if (status === 401 || status === 403) {
+      throw new UnauthorizedEndpointError(
+        'Esta página já está em uso por outro professor ou o token de escrita é inválido. Escolha outro sufixo.',
+      );
+    }
+    if (status === 503) {
       throw new UnauthorizedEndpointError('O endpoint LivePad recusou a requisição.');
+    }
+    if (status === 507) {
+      throw new DontpadLiveSyncError(
+        'O servidor atingiu o limite temporário de páginas armazenadas.',
+        'storage_limit_reached',
+      );
     }
     if (status === 413)
       throw new PayloadLimitError(
@@ -227,7 +244,9 @@ function isReadPayload(value: unknown): value is { content: string; version: num
   return typeof data.content === 'string' && isVersion(data.version);
 }
 
-function isPublishPayload(value: unknown): value is { version: number; updatedAt?: unknown } {
+function isPublishPayload(
+  value: unknown,
+): value is { version: number; updatedAt?: unknown; writeToken?: unknown } {
   if (typeof value !== 'object' || value === null) return false;
   return isVersion((value as Record<string, unknown>).version);
 }

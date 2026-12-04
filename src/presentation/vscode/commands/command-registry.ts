@@ -16,7 +16,10 @@ const LAST_STARTED_TARGET_HASH_KEY = 'dontpadLiveSync.lastStartedTargetHash';
 const LAST_STARTED_AT_KEY = 'dontpadLiveSync.lastStartedAt';
 const LAST_STARTED_PROVIDER_ID_KEY = 'dontpadLiveSync.lastStartedProviderId';
 const COOLDOWN_MS = 10 * 60 * 1000;
-const LIVEPAD_WRITE_TOKEN_KEY = 'dontpadLiveSync.livepadWriteToken';
+
+export function livepadTokenSecretKey(canonicalUrl: string): string {
+  return `dontpadLiveSync.livepadToken.${createHash('sha256').update(canonicalUrl).digest('hex')}`;
+}
 
 interface CommandRegistryDependencies {
   readonly context: vscode.ExtensionContext;
@@ -65,7 +68,7 @@ export class CommandRegistry implements vscode.Disposable {
   }
 
   private async setTargetUnlocked(): Promise<boolean> {
-    const { provider, settings, notifications, context } = this.dependencies;
+    const { provider, settings, notifications } = this.dependencies;
     const choices: TargetPresetQuickPickItem[] = [
       {
         label: messages.livepadEndpoint(),
@@ -153,12 +156,6 @@ export class CommandRegistry implements vscode.Disposable {
     ) {
       return false;
     }
-    if (
-      selected.providerId === 'livepad' &&
-      !(await context.secrets.get(LIVEPAD_WRITE_TOKEN_KEY))
-    ) {
-      if (!(await this.requestWriteToken())) return false;
-    }
     await settings.saveTarget(targetInput, selected.providerId);
     notifications.notifyTargetSaved();
     return true;
@@ -169,10 +166,29 @@ export class CommandRegistry implements vscode.Disposable {
   }
 
   private async setTokenUnlocked(): Promise<boolean> {
-    return this.requestWriteToken(true);
+    const targetInput = this.dependencies.settings.getTargetInput();
+    if (!targetInput.pagePath) {
+      this.dependencies.notifications.notifyError(messages.targetMissing());
+      return false;
+    }
+
+    let target;
+    try {
+      target = this.dependencies.provider.validateTarget(targetInput);
+    } catch (error) {
+      this.dependencies.notifications.notifyError(
+        messages.invalidTarget(error instanceof Error ? error.message : ''),
+      );
+      return false;
+    }
+    return this.requestWriteToken(target.canonicalUrl, true);
   }
 
-  private async requestWriteToken(allowEmptyDelete = false): Promise<boolean> {
+  private async requestWriteToken(
+    canonicalUrl: string,
+    allowEmptyDelete = false,
+  ): Promise<boolean> {
+    const secretKey = livepadTokenSecretKey(canonicalUrl);
     const token = await vscode.window.showInputBox({
       password: true,
       prompt: messages.writeTokenPrompt(),
@@ -182,11 +198,11 @@ export class CommandRegistry implements vscode.Disposable {
     if (token === undefined) return false;
     if (token.trim().length === 0) {
       if (!allowEmptyDelete) return false;
-      await this.dependencies.context.secrets.delete(LIVEPAD_WRITE_TOKEN_KEY);
+      await this.dependencies.context.secrets.delete(secretKey);
       void vscode.window.showInformationMessage(messages.writeTokenRemoved());
       return true;
     }
-    await this.dependencies.context.secrets.store(LIVEPAD_WRITE_TOKEN_KEY, token);
+    await this.dependencies.context.secrets.store(secretKey, token);
     void vscode.window.showInformationMessage(messages.writeTokenSaved());
     return true;
   }
@@ -222,10 +238,6 @@ export class CommandRegistry implements vscode.Disposable {
         messages.invalidTarget(error instanceof Error ? error.message : ''),
       );
       return;
-    }
-
-    if (target.providerId === 'livepad' && !(await context.secrets.get(LIVEPAD_WRITE_TOKEN_KEY))) {
-      if (!(await this.requestWriteToken())) return;
     }
 
     const targetIdentity = `${target.providerId}\n${targetKey(targetInput)}`;
@@ -402,8 +414,17 @@ export class CommandRegistry implements vscode.Disposable {
 
   async reset(): Promise<void> {
     await this.runExclusive(async () => {
-      const { engine, settings, context } = this.dependencies;
+      const { engine, settings, context, provider } = this.dependencies;
       engine.stop();
+      const targetInput = settings.getTargetInput();
+      if (targetInput.pagePath) {
+        try {
+          const target = provider.validateTarget(targetInput);
+          await context.secrets.delete(livepadTokenSecretKey(target.canonicalUrl));
+        } catch {
+          // Um destino inválido não tem uma chave de token confiável para remover.
+        }
+      }
       await settings.saveLocalTargetPath('');
       await context.globalState.update(FIRST_POST_CONFIRMED_KEY, undefined);
       await context.globalState.update(LEGACY_LAST_STARTED_TARGET_KEY, undefined);

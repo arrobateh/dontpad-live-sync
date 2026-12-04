@@ -24,11 +24,13 @@ function createProvider(
         headers: { 'Content-Type': 'application/json' },
       }),
   );
+  const saveWriteToken = vi.fn(async () => undefined);
   const provider = new LivePadProvider({
     httpClient: new HttpClient({ fetchImpl: fetchImpl as typeof fetch }),
     getWriteToken: vi.fn(async () => token),
+    saveWriteToken,
   });
-  return { provider, fetchImpl };
+  return { provider, fetchImpl, saveWriteToken };
 }
 
 const input = { baseUrl: 'https://pad.xuxaserver.live/', pagePath: 'aularesidencia' };
@@ -63,6 +65,33 @@ describe('LivePadProvider', () => {
     expect(result).toMatchObject({ lastModified: 9, status: 200, bytes: 5 });
   });
 
+  it('faz claim automático e reutiliza o token retornado no próximo PUT', async () => {
+    let savedToken: string | undefined;
+    const saveWriteToken = vi.fn(async (_targetKey: string, token: string) => {
+      savedToken = token;
+    });
+    const responses = [
+      new Response(JSON.stringify({ version: 1, writeToken: 'claimed-secret' }), { status: 201 }),
+      new Response(JSON.stringify({ version: 2 }), { status: 200 }),
+    ];
+    const fetchImpl = vi.fn(async () => responses.shift() as Response);
+    const provider = new LivePadProvider({
+      httpClient: new HttpClient({ fetchImpl: fetchImpl as typeof fetch }),
+      getWriteToken: vi.fn(async () => savedToken),
+      saveWriteToken,
+    });
+    const target = provider.validateTarget(input);
+
+    await provider.publish(target, 'first', { lastModified: 0, force: false });
+    const [, firstInit] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new Headers(firstInit.headers).has('Authorization')).toBe(false);
+    expect(saveWriteToken).toHaveBeenCalledWith(target.canonicalUrl, 'claimed-secret');
+
+    await provider.publish(target, 'second', { lastModified: 1, force: false });
+    const [, secondInit] = fetchImpl.mock.calls[1] as unknown as [string, RequestInit];
+    expect(new Headers(secondInit.headers).get('Authorization')).toBe('Bearer claimed-secret');
+  });
+
   it.each([401, 403, 503])('mapeia HTTP %i como endpoint não autorizado', async (status) => {
     const { provider } = createProvider(status, '');
     await expect(provider.read(provider.validateTarget(input))).rejects.toBeInstanceOf(
@@ -70,12 +99,36 @@ describe('LivePadProvider', () => {
     );
   });
 
-  it('recusa publicação sem token antes de fazer fetch', async () => {
-    const { provider, fetchImpl } = createProvider(200, {}, '');
+  it('permite publicação sem token e omite Authorization', async () => {
+    const { provider, fetchImpl } = createProvider(200, { version: 1 }, '');
+    await provider.publish(provider.validateTarget(input), 'text', {
+      lastModified: 0,
+      force: false,
+    });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new Headers(init.headers).has('Authorization')).toBe(false);
+  });
+
+  it('mapeia 403 em página ocupada para mensagem de autorização específica', async () => {
+    const { provider } = createProvider(403, '');
     await expect(
       provider.publish(provider.validateTarget(input), 'text', { lastModified: 0, force: false }),
-    ).rejects.toBeInstanceOf(UnauthorizedEndpointError);
-    expect(fetchImpl).not.toHaveBeenCalled();
+    ).rejects.toMatchObject({
+      name: 'UnauthorizedEndpointError',
+      message:
+        'Esta página já está em uso por outro professor ou o token de escrita é inválido. Escolha outro sufixo.',
+    });
+  });
+
+  it('mapeia 507 como limite temporário de armazenamento', async () => {
+    const { provider } = createProvider(507, '');
+    await expect(
+      provider.publish(provider.validateTarget(input), 'text', { lastModified: 0, force: false }),
+    ).rejects.toMatchObject({
+      name: 'DontpadLiveSyncError',
+      code: 'storage_limit_reached',
+      message: 'O servidor atingiu o limite temporário de páginas armazenadas.',
+    });
   });
 
   it('mapeia conflito e permite enviar force para resolver conflito', async () => {

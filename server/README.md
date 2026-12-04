@@ -4,18 +4,19 @@ Servidor de pads de leitura pública e escrita autenticada, implementado com Go 
 
 ## Protocolo
 
-- `GET /api/v1/pads/{path}` — JSON `path`, `content`, `version`, `updatedAt` (Unix ms) e `languageId`. Um pad inexistente é retornado vazio, com versão/data iguais a zero.
-- `PUT /api/v1/pads/{path}` — JSON, por exemplo `{"content":"fmt.Println(\"oi\")","languageId":"go","expectedVersion":0,"force":false}`. Requer `Authorization: Bearer <token>`. O sucesso devolve `version` e `updatedAt`; conflito de versão devolve `409` e `currentVersion`. `force: true` ignora somente o conflito de versão.
-- `GET /api/v1/pads/{path}/events` — SSE público com snapshot e atualizações completas `event: pad`.
+- `GET /api/v1/pads/{path}` — JSON `path`, `content`, `version`, `updatedAt` (Unix ms) e `languageId`. Um pad inexistente ou expirado é retornado vazio, com versão/data iguais a zero.
+- `PUT /api/v1/pads/{path}` — JSON, por exemplo `{"content":"fmt.Println(\"oi\")","languageId":"go","expectedVersion":0,"force":false}`. A primeira escrita em um path inexistente ou expirado **não exige token**: cria o pad e retorna `201` com `version`, `updatedAt` e `writeToken` aleatório (32 bytes, 64 caracteres hexadecimais). Guarde esse token: ele é exibido somente nessa resposta. Atualizações exigem `Authorization: Bearer <writeToken>` e retornam `200` sem repetir o token. Token ausente/incorreto retorna `403`; conflito de versão retorna `409` e `currentVersion`; `force: true` ignora somente o conflito de versão.
+- `GET /api/v1/pads/{path}/events` — SSE público com snapshot e atualizações completas `event: pad`; nunca inclui o hash do token.
 - `GET /{path}` — página HTML somente leitura.
 - `GET /healthz` — health check.
+
+**Fluxo zero-config para professores:** escolha e compartilhe um path (por exemplo, `turma/aula-01`) e faça a primeira escrita. O servidor reivindica automaticamente a página e devolve o token de atualização uma única vez. Salve-o em local seguro; não é necessário configurar um token global no servidor. Alunos recebem apenas a URL pública e usam leitura via página web/SSE. Quem reivindicar primeiro um path controla as atualizações desse pad; escolha paths difíceis de adivinhar quando isso for relevante.
 
 Paths aceitam até 256 caracteres e 10 segmentos ASCII seguros; caminhos reservados são rejeitados. O limite padrão de conteúdo é 65.536 bytes UTF-8. As leituras são públicas; não publique informações confidenciais.
 
 ## Executar localmente
 
 ```sh
-export LIVEPAD_WRITE_TOKEN="$(openssl rand -hex 32)"
 export LIVEPAD_DATA_DIR="./data"
 go run ./cmd/livepad
 ```
@@ -25,34 +26,30 @@ Variáveis:
 | Variável | Padrão | Descrição |
 | --- | --- | --- |
 | `LIVEPAD_ADDR` | `:8080` | Endereço de escuta |
-| `LIVEPAD_WRITE_TOKEN` | vazio | Segredo obrigatório para permitir PUT (vazio causa 503) |
 | `LIVEPAD_DATA_DIR` | vazio | Diretório opcional para arquivos persistentes; vazio mantém dados só em memória |
 | `LIVEPAD_MAX_BYTES` | `65536` | Máximo de bytes UTF-8 por conteúdo |
+| `LIVEPAD_PAD_TTL` | `240h` | TTL de cada pad; expiração lazy e limpeza periódica |
+| `LIVEPAD_MAX_PADS` | `2000` | Teto global de pads ativos |
+| `LIVEPAD_MAX_MEMORY_PADS` | `200` | Tamanho máximo do cache em memória quando há persistência em disco |
+| `LIVEPAD_CREATE_RATE_LIMIT` | `10` | Criações por hora permitidas por IP; não limita atualizações |
 
-Cada pad em disco é nomeado pelo SHA-256 do path e salvo por arquivo temporário mais rename atômico. Proteja e inclua o volume em backups. O processo encerra graciosamente em SIGINT/SIGTERM. Não registre token ou conteúdo de pads.
+A taxa usa janela de uma hora e o IP de `CF-Connecting-IP` quando presente, caso contrário o endereço remoto. Cada pad em disco é nomeado pelo SHA-256 do path e salvo por arquivo temporário mais rename atômico; o hash SHA-256 do writeToken é persistido, nunca o segredo em texto puro. Proteja e inclua o volume em backups. O processo encerra graciosamente em SIGINT/SIGTERM e interrompe também a goroutine de limpeza. Não registre token ou conteúdo de pads.
 
 ## VPS com Docker e Cloudflare Tunnel
 
 1. Instale/configure Docker e o `cloudflared` na VPS, sem expor a porta 8080 publicamente. Clone o repositório e entre em `server/`.
-2. Gere um token aleatório longo e guarde-o como segredo. Por exemplo, no host:
+2. Suba o serviço sem configurar segredo global:
 
    ```sh
-   openssl rand -hex 32
-   ```
-
-3. Configure `LIVEPAD_WRITE_TOKEN` no ambiente protegido usado pelo Compose (não o adicione ao Git). Suba o serviço:
-
-   ```sh
-   export LIVEPAD_WRITE_TOKEN='TOKEN_ALEATORIO_GERADO'
    docker compose up -d --build
    docker compose ps
    curl --fail http://127.0.0.1:8080/healthz
    ```
 
-   O bind `127.0.0.1:8080:8080` mantém o origin acessível apenas localmente na VPS. Para operação persistente, use um arquivo de ambiente protegido pelo sistema (permissão `0600`) ou o gerenciador de secrets da plataforma.
+   O Compose configura `LIVEPAD_PAD_TTL=240h` e `LIVEPAD_DATA_DIR=/data`, persiste os pads no volume `livepad-data` e mantém o bind `127.0.0.1:8080:8080` acessível apenas localmente na VPS.
 
-4. No Cloudflare Zero Trust, crie/edite o Tunnel da VPS e adicione uma rota de host pública `pad.xuxaserver.live` para o serviço local `http://127.0.0.1:8080`. Garanta que o DNS do hostname esteja associado ao Tunnel. O TLS público é terminado pela borda Cloudflare; não crie regra de firewall abrindo a porta 8080.
-5. Valide `https://pad.xuxaserver.live/healthz` e uma página de teste, por exemplo `https://pad.xuxaserver.live/turma/aula-01`. Configure o segredo de escrita somente no lado do professor/servidor; compartilhe com alunos apenas a URL pública de leitura.
-6. Faça rotação do token se for exposto e reinicie o container. Mantenha backups do volume Docker `livepad-data` e teste restauração.
+3. No Cloudflare Zero Trust, crie/edite o Tunnel da VPS e adicione uma rota de host pública `pad.xuxaserver.live` para o serviço local `http://127.0.0.1:8080`. Garanta que o DNS do hostname esteja associado ao Tunnel. O TLS público é terminado pela borda Cloudflare; não crie regra de firewall abrindo a porta 8080.
+4. Valide `https://pad.xuxaserver.live/healthz` e uma página de teste, por exemplo `https://pad.xuxaserver.live/turma/aula-01`. O professor faz a primeira escrita e guarda o `writeToken` retornado; compartilhe com os alunos apenas a URL pública de leitura.
+5. Mantenha backups do volume Docker `livepad-data` e teste restauração. O token de escrita não pode ser recuperado caso a resposta da criação seja perdida; nesse caso, aguarde a expiração do pad para reivindicar novamente ou use um path novo.
 
-O servidor não habilita CORS para clientes externos, não fornece uma API de administração e não implementa contas individuais, histórico ou controle de acesso de leitura. O Cloudflare Tunnel não substitui backup ou gestão do segredo.
+O servidor não habilita CORS para clientes externos, não fornece uma API de administração e não implementa contas individuais, histórico ou controle de acesso de leitura. O Cloudflare Tunnel não substitui backup ou gestão segura do token por página.

@@ -120,7 +120,10 @@ import { DontpadProvider } from '../../src/infrastructure/providers/dontpad/dont
 import { LivePadProvider } from '../../src/infrastructure/providers/livepad/livepad-provider';
 import { ProviderRegistry } from '../../src/infrastructure/providers/provider-registry';
 import { PrivacyGuardService } from '../../src/application/services/privacy-guard';
-import { CommandRegistry } from '../../src/presentation/vscode/commands/command-registry';
+import {
+  CommandRegistry,
+  livepadTokenSecretKey,
+} from '../../src/presentation/vscode/commands/command-registry';
 import { DocumentListener } from '../../src/presentation/vscode/listeners/document-listener';
 import {
   LOCAL_PROVIDER_ID_KEY,
@@ -218,7 +221,7 @@ function clearMockState(): void {
 describe('Presentation VS Code', () => {
   beforeEach(() => clearMockState());
 
-  it('configura o destino em dois passos e valida o sufixo antes de salvar', async () => {
+  it('configura LivePad sem solicitar token e valida o sufixo antes de salvar', async () => {
     const engine = createEngineMock();
     const settings = createSettingsMock();
     const notifications = {
@@ -228,7 +231,11 @@ describe('Presentation VS Code', () => {
     };
     const provider = new ProviderRegistry([
       new DontpadProvider({ httpClient: {} as never }),
-      new LivePadProvider({ httpClient: {} as never, getWriteToken: async () => 'token' }),
+      new LivePadProvider({
+        httpClient: {} as never,
+        getWriteToken: async () => 'token',
+        saveWriteToken: async () => undefined,
+      }),
     ]);
     const registry = new CommandRegistry({
       context: createContext() as never,
@@ -240,22 +247,21 @@ describe('Presentation VS Code', () => {
     });
 
     vscodeMock.window.showQuickPick.mockImplementationOnce(async (items: unknown[]) => items[0]);
-    vscodeMock.window.showInputBox
-      .mockImplementationOnce(
-        async (options: { validateInput(value: string): string | undefined }) => {
-          expect(options.validateInput('invalid?path')).toBeTruthy();
-          expect(options.validateInput('aularesidencia')).toBeUndefined();
-          return 'aularesidencia';
-        },
-      )
-      .mockResolvedValueOnce('livepad-token');
+    vscodeMock.window.showInputBox.mockImplementationOnce(
+      async (options: { validateInput(value: string): string | undefined }) => {
+        expect(options.validateInput('invalid?path')).toBeTruthy();
+        expect(options.validateInput('aularesidencia')).toBeUndefined();
+        return 'aularesidencia';
+      },
+    );
 
     await expect(registry.setTarget()).resolves.toBe(true);
     expect(settings.saveTarget).toHaveBeenCalledWith(
       { baseUrl: 'https://pad.xuxaserver.live/', pagePath: 'aularesidencia' },
       'livepad',
     );
-    expect(vscodeMock.state.secrets.get('dontpadLiveSync.livepadWriteToken')).toBe('livepad-token');
+    expect(vscodeMock.window.showInputBox).toHaveBeenCalledOnce();
+    expect(vscodeMock.state.secrets.size).toBe(0);
     expect(notifications.notifyTargetSaved).toHaveBeenCalledOnce();
     expect(notifications.confirmTargetChange).not.toHaveBeenCalled();
     registry.dispose();
@@ -274,7 +280,11 @@ describe('Presentation VS Code', () => {
     };
     const provider = new ProviderRegistry([
       new DontpadProvider({ httpClient: {} as never }),
-      new LivePadProvider({ httpClient: {} as never, getWriteToken: async () => 'token' }),
+      new LivePadProvider({
+        httpClient: {} as never,
+        getWriteToken: async () => 'token',
+        saveWriteToken: async () => undefined,
+      }),
     ]);
     engine.start.mockResolvedValue({ status: 'started' });
     vscodeMock.window.activeTextEditor = {
@@ -286,9 +296,7 @@ describe('Presentation VS Code', () => {
       },
     };
     vscodeMock.window.showQuickPick.mockImplementationOnce(async (items: unknown[]) => items[0]);
-    vscodeMock.window.showInputBox
-      .mockResolvedValueOnce('page-key')
-      .mockResolvedValueOnce('secret-token');
+    vscodeMock.window.showInputBox.mockResolvedValueOnce('page-key');
     const registry = new CommandRegistry({
       context: context as never,
       engine: engine as never,
@@ -305,19 +313,30 @@ describe('Presentation VS Code', () => {
       { baseUrl: 'https://pad.xuxaserver.live/', pagePath: 'page-key' },
       'livepad',
     );
-    expect(vscodeMock.state.secrets.get('dontpadLiveSync.livepadWriteToken')).toBe('secret-token');
+    expect(vscodeMock.window.showInputBox).toHaveBeenCalledOnce();
+    expect(vscodeMock.state.secrets.size).toBe(0);
     expect(engine.start).toHaveBeenCalledOnce();
     registry.dispose();
   });
 
-  it('configura token de escrita com InputBox de senha via SecretStorage', async () => {
+  it('setToken opcional salva o token pela chave hash da página configurada', async () => {
     const context = createContext();
     const notifications = { notifyError: vi.fn() };
+    const settings = createSettingsMock({
+      baseUrl: 'https://pad.xuxaserver.live/',
+      pagePath: 'teacher-private-page',
+    });
+    const provider = new LivePadProvider({
+      httpClient: {} as never,
+      getWriteToken: async () => undefined,
+      saveWriteToken: async () => undefined,
+    });
+    const target = provider.validateTarget(settings.getTargetInput());
     const registry = new CommandRegistry({
       context: context as never,
       engine: createEngineMock() as never,
-      settings: createSettingsMock() as never,
-      provider: new DontpadProvider({ httpClient: {} as never }),
+      settings: settings as never,
+      provider,
       notifications: notifications as never,
       output: vscodeMock.state.outputChannel as never,
     });
@@ -325,10 +344,13 @@ describe('Presentation VS Code', () => {
 
     await expect(registry.setToken()).resolves.toBe(true);
 
+    const secretKey = livepadTokenSecretKey(target.canonicalUrl);
+    expect(secretKey).toMatch(/^dontpadLiveSync\.livepadToken\.[a-f0-9]{64}$/);
+    expect(secretKey).not.toContain('teacher-private-page');
+    expect(context.secrets.store).toHaveBeenCalledWith(secretKey, 'secure-token');
     expect(vscodeMock.window.showInputBox).toHaveBeenCalledWith(
       expect.objectContaining({ password: true }),
     );
-    expect(vscodeMock.state.secrets.get('dontpadLiveSync.livepadWriteToken')).toBe('secure-token');
     registry.dispose();
   });
 

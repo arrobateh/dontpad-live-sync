@@ -6,7 +6,8 @@ export type DontpadLiveSyncErrorCode =
   | 'payload_limit'
   | 'sensitive_document'
   | 'network'
-  | 'timeout';
+  | 'timeout'
+  | 'storage_limit_reached';
 
 export interface DontpadLiveSyncErrorOptions {
   readonly cause?: unknown;

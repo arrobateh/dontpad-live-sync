@@ -2,16 +2,16 @@ package httpapi
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
-	"crypto/subtle"
 	"embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/arrobateh/dontpad-live-sync/server/internal/pad"
@@ -21,20 +21,29 @@ import (
 var webFiles embed.FS
 
 type Config struct {
-	Store      *pad.Store
-	Hub        *pad.Hub
-	WriteToken string
-	MaxBytes   int
-	KeepAlive  time.Duration
+	Store                  *pad.Store
+	Hub                    *pad.Hub
+	MaxBytes               int
+	KeepAlive              time.Duration
+	CreateRateLimitPerHour int
+	CreateRateWindow       time.Duration
 }
 
 type Server struct {
-	store      *pad.Store
-	hub        *pad.Hub
-	writeToken string
-	maxBytes   int
-	keepAlive  time.Duration
-	handler    http.Handler
+	store         *pad.Store
+	hub           *pad.Hub
+	maxBytes      int
+	keepAlive     time.Duration
+	createLimit   int
+	createWindow  time.Duration
+	rateMu        sync.Mutex
+	creationRates map[string]creationRate
+	handler       http.Handler
+}
+
+type creationRate struct {
+	started time.Time
+	count   int
 }
 
 func NewServer(config Config) *Server {
@@ -50,9 +59,25 @@ func NewServer(config Config) *Server {
 	if keepAlive <= 0 {
 		keepAlive = 25 * time.Second
 	}
-	s := &Server{store: config.Store, hub: hub, writeToken: config.WriteToken, maxBytes: maxBytes, keepAlive: keepAlive}
+	createLimit := config.CreateRateLimitPerHour
+	if createLimit <= 0 {
+		createLimit = 10
+	}
+	createWindow := config.CreateRateWindow
+	if createWindow <= 0 {
+		createWindow = time.Hour
+	}
+	s := &Server{
+		store:         config.Store,
+		hub:           hub,
+		maxBytes:      maxBytes,
+		keepAlive:     keepAlive,
+		createLimit:   createLimit,
+		createWindow:  createWindow,
+		creationRates: make(map[string]creationRate),
+	}
 	if s.store == nil {
-		s.store, _ = pad.NewStore("", maxBytes)
+		s.store, _ = pad.NewStore(pad.StoreOptions{MaxBytes: maxBytes})
 	}
 	s.handler = http.HandlerFunc(s.serveHTTP)
 	return s
@@ -104,7 +129,7 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, s.store.Get(path))
+		writeJSON(w, http.StatusOK, publicPad(s.store.Get(path)))
 	case http.MethodPut:
 		s.servePut(w, r, path)
 	default:
@@ -113,14 +138,6 @@ func (s *Server) serveAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) servePut(w http.ResponseWriter, r *http.Request, pagePath string) {
-	if s.writeToken == "" {
-		writeError(w, http.StatusServiceUnavailable, "server_not_configured")
-		return
-	}
-	if !authorized(r.Header.Get("Authorization"), s.writeToken) {
-		writeError(w, http.StatusUnauthorized, "unauthorized")
-		return
-	}
 	limited := http.MaxBytesReader(w, r.Body, int64(s.maxBytes)+(16<<10))
 	body, err := io.ReadAll(limited)
 	if err != nil {
@@ -152,11 +169,34 @@ func (s *Server) servePut(w http.ResponseWriter, r *http.Request, pagePath strin
 		writeError(w, http.StatusRequestEntityTooLarge, "payload_too_large")
 		return
 	}
-	snapshot, err := s.store.Put(pagePath, input.Content, input.LanguageID, input.ExpectedVersion, input.Force)
+
+	if s.store.Get(pagePath).Version == 0 {
+		if retryAfter, limited := s.limitCreation(clientIP(r)); limited {
+			w.Header().Set("Retry-After", fmt.Sprintf("%d", int64(retryAfter.Seconds()+0.999)))
+			writeError(w, http.StatusTooManyRequests, "rate_limited")
+			return
+		}
+	}
+
+	result, err := s.store.Put(pagePath, pad.PutInput{
+		Content:         input.Content,
+		LanguageID:      input.LanguageID,
+		ExpectedVersion: input.ExpectedVersion,
+		Force:           input.Force,
+		WriteToken:      bearerToken(r.Header.Get("Authorization")),
+	})
 	if err != nil {
 		var conflict *pad.ErrVersionConflict
 		if errors.As(err, &conflict) {
 			writeJSON(w, http.StatusConflict, map[string]any{"error": "version_conflict", "currentVersion": conflict.CurrentVersion})
+			return
+		}
+		if errors.Is(err, pad.ErrUnauthorized) {
+			writeError(w, http.StatusForbidden, "forbidden")
+			return
+		}
+		if errors.Is(err, pad.ErrStorageFull) {
+			writeError(w, http.StatusInsufficientStorage, "storage_limit_reached")
 			return
 		}
 		if errors.Is(err, pad.ErrTooLarge) {
@@ -166,8 +206,63 @@ func (s *Server) servePut(w http.ResponseWriter, r *http.Request, pagePath strin
 		writeError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
+	snapshot := result.Pad
+	snapshot.WriteTokenHash = ""
 	s.hub.Publish(snapshot)
-	writeJSON(w, http.StatusOK, map[string]int64{"version": snapshot.Version, "updatedAt": snapshot.UpdatedAt})
+	response := map[string]any{"version": result.Pad.Version, "updatedAt": result.Pad.UpdatedAt}
+	status := http.StatusOK
+	if result.Created {
+		response["writeToken"] = result.IssuedWriteToken
+		status = http.StatusCreated
+	}
+	writeJSON(w, status, response)
+}
+
+func (s *Server) limitCreation(ip string) (time.Duration, bool) {
+	now := time.Now()
+	s.rateMu.Lock()
+	defer s.rateMu.Unlock()
+	entry := s.creationRates[ip]
+	if entry.started.IsZero() || now.Sub(entry.started) >= s.createWindow {
+		entry = creationRate{started: now}
+	}
+	if entry.count >= s.createLimit {
+		s.creationRates[ip] = entry
+		return s.createWindow - now.Sub(entry.started), true
+	}
+	entry.count++
+	s.creationRates[ip] = entry
+	return 0, false
+}
+
+func clientIP(r *http.Request) string {
+	if ip := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); ip != "" {
+		return ip
+	}
+	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
+		return host
+	}
+	return r.RemoteAddr
+}
+
+func bearerToken(header string) string {
+	parts := strings.Fields(header)
+	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
+		return ""
+	}
+	return parts[1]
+}
+
+type apiPad struct {
+	Path       string `json:"path"`
+	Content    string `json:"content"`
+	Version    int64  `json:"version"`
+	UpdatedAt  int64  `json:"updatedAt"`
+	LanguageID string `json:"languageId"`
+}
+
+func publicPad(snapshot pad.Pad) apiPad {
+	return apiPad{Path: snapshot.Path, Content: snapshot.Content, Version: snapshot.Version, UpdatedAt: snapshot.UpdatedAt, LanguageID: snapshot.LanguageID}
 }
 
 func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request, pagePath string) {
@@ -182,7 +277,7 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request, pagePath st
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
-	if err := writeSSE(w, s.store.Get(pagePath)); err != nil {
+	if err := writeSSE(w, publicPad(s.store.Get(pagePath))); err != nil {
 		return
 	}
 	flusher.Flush()
@@ -196,7 +291,7 @@ func (s *Server) serveEvents(w http.ResponseWriter, r *http.Request, pagePath st
 			if !open {
 				return
 			}
-			if err := writeSSE(w, snapshot); err != nil {
+			if err := writeSSE(w, publicPad(snapshot)); err != nil {
 				return
 			}
 			flusher.Flush()
@@ -236,17 +331,7 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
 	_, _ = io.WriteString(w, strings.ReplaceAll(string(data), "{{LIVEPAD_NONCE}}", nonce))
 }
 
-func authorized(header, expected string) bool {
-	parts := strings.Fields(header)
-	if len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer") {
-		return false
-	}
-	providedHash := sha256.Sum256([]byte(parts[1]))
-	expectedHash := sha256.Sum256([]byte(expected))
-	return subtle.ConstantTimeCompare(providedHash[:], expectedHash[:]) == 1
-}
-
-func writeSSE(w io.Writer, snapshot pad.Pad) error {
+func writeSSE(w io.Writer, snapshot apiPad) error {
 	data, err := json.Marshal(snapshot)
 	if err != nil {
 		return fmt.Errorf("encode SSE snapshot: %w", err)
