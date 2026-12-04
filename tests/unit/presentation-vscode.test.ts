@@ -13,6 +13,7 @@ const vscodeMock = vi.hoisted(() => {
       close: undefined as ((document: unknown) => void) | undefined,
       rename: undefined as ((event: unknown) => void) | undefined,
       configuration: undefined as ((event: unknown) => void) | undefined,
+      trust: undefined as (() => void) | undefined,
     },
     statusItem: undefined as Record<string, unknown> | undefined,
     outputChannel: undefined as Record<string, unknown> | undefined,
@@ -59,10 +60,18 @@ const vscodeMock = vi.hoisted(() => {
         update: vi.fn(async (key: string, value: unknown) => {
           state.globalValues[key] = value;
           state.values[key] = value;
+          state.listeners.configuration?.({
+            affectsConfiguration: (section: string) =>
+              section === 'dontpadLiveSync' || section === `dontpadLiveSync.${key}`,
+          });
         }),
       })),
       onDidChangeConfiguration: vi.fn((callback: (event: unknown) => void) => {
         state.listeners.configuration = callback;
+        return disposable();
+      }),
+      onDidGrantWorkspaceTrust: vi.fn((callback: () => void) => {
+        state.listeners.trust = callback;
         return disposable();
       }),
       onDidChangeTextDocument: vi.fn((callback: (event: unknown) => void) => {
@@ -104,7 +113,10 @@ const vscodeMock = vi.hoisted(() => {
 vi.mock('vscode', () => vscodeMock);
 
 import { SyncEngine } from '../../src/application/services/sync-engine';
+import { HttpClient } from '../../src/infrastructure/http/http-client';
+import { SanitizedLogger } from '../../src/infrastructure/logging/sanitized-logger';
 import { DontpadProvider } from '../../src/infrastructure/providers/dontpad/dontpad-provider';
+import { PrivacyGuardService } from '../../src/application/services/privacy-guard';
 import { CommandRegistry } from '../../src/presentation/vscode/commands/command-registry';
 import { DocumentListener } from '../../src/presentation/vscode/listeners/document-listener';
 import {
@@ -184,6 +196,7 @@ function clearMockState(): void {
   vscodeMock.state.listeners.close = undefined;
   vscodeMock.state.listeners.rename = undefined;
   vscodeMock.state.listeners.configuration = undefined;
+  vscodeMock.state.listeners.trust = undefined;
   vscodeMock.window.activeTextEditor = undefined;
   vi.clearAllMocks();
 }
@@ -242,7 +255,7 @@ describe('Presentation VS Code', () => {
       getText: vi.fn(() => 'ignored'),
       version: 1,
     };
-    vscodeMock.state.listeners.change?.({ document });
+    vscodeMock.state.listeners.change?.({ document, contentChanges: [{ text: 'ignored' }] });
     expect(engine.handleDocumentChange).not.toHaveBeenCalled();
 
     const pinned = {
@@ -250,7 +263,12 @@ describe('Presentation VS Code', () => {
       getText: () => 'document contents',
       version: 2,
     };
-    vscodeMock.state.listeners.change?.({ document: pinned });
+    vscodeMock.state.listeners.change?.({ document: pinned, contentChanges: [] });
+    expect(engine.handleDocumentChange).not.toHaveBeenCalled();
+    vscodeMock.state.listeners.change?.({
+      document: pinned,
+      contentChanges: [{ text: 'updated' }],
+    });
     expect(engine.handleDocumentChange).toHaveBeenCalledWith(
       'file:///workspace/pinned.ts',
       'document contents',
@@ -335,7 +353,245 @@ describe('Presentation VS Code', () => {
     settings.dispose();
   });
 
-  it('activate registra os 12 comandos e deactivate encerra engine e todos os recursos', () => {
+  it('emite uma única atualização ao salvar apenas targetPath e reavalia confiança', async () => {
+    const context = createContext();
+    const settings = new SettingsController(context as never);
+    const onChange = vi.fn();
+    settings.onChange(onChange);
+
+    await settings.saveTarget({ baseUrl: 'https://dontpad.com/', pagePath: 'local-only' });
+    expect(onChange).toHaveBeenCalledOnce();
+    expect(context.globalState.get(LOCAL_TARGET_PATH_KEY)).toBe('local-only');
+    expect(vscodeMock.state.globalValues).not.toHaveProperty('targetPath');
+
+    vscodeMock.state.trusted = false;
+    vscodeMock.state.trusted = true;
+    vscodeMock.state.listeners.trust?.();
+    expect(onChange).toHaveBeenCalledTimes(2);
+    settings.dispose();
+  });
+
+  it('propaga atualizações de configuração para log, HTTP, privacidade e scheduler', async () => {
+    const logLevel = vi.spyOn(SanitizedLogger.prototype, 'setLevel');
+    const timeout = vi.spyOn(HttpClient.prototype, 'setTimeoutMs');
+    const privacyOptions = vi.spyOn(PrivacyGuardService.prototype, 'updateOptions');
+    const schedulerOptions = vi.spyOn(SyncEngine.prototype, 'updateSchedulerOptions');
+    const context = createContext();
+    activate(context as never);
+
+    vscodeMock.state.values = {
+      logLevel: 'debug',
+      requestTimeoutMs: 12000,
+      maxDocumentSizeKB: 32,
+      secretDetection: false,
+      debounceMs: 400,
+      syncIntervalMs: 8000,
+      maxWaitMs: 12000,
+    };
+    vscodeMock.state.globalValues.secretDetection = false;
+    vscodeMock.state.listeners.configuration?.({
+      affectsConfiguration: (section: string) => section === 'dontpadLiveSync',
+    });
+
+    expect(logLevel).toHaveBeenCalledWith('debug');
+    expect(timeout).toHaveBeenCalledWith(12000);
+    expect(privacyOptions).toHaveBeenCalledWith({ maxBytes: 32 * 1024, secretDetection: false });
+    expect(schedulerOptions).toHaveBeenCalledWith({
+      debounceMs: 400,
+      minIntervalMs: 8000,
+      maxWaitMs: 12000,
+    });
+    await deactivate();
+    logLevel.mockRestore();
+    timeout.mockRestore();
+    privacyOptions.mockRestore();
+    schedulerOptions.mockRestore();
+  });
+
+  it('encerra a sessão ao renomear a pasta-pai do documento fixado', () => {
+    const engine = createEngineMock();
+    engine.session = {
+      id: 'session-parent-rename',
+      pinnedDocument: { uri: 'file:///workspace/course/pinned.ts' },
+      isAuthorizedDocument: (uri) => uri === 'file:///workspace/course/pinned.ts',
+    };
+    const notifications = { notifyPinnedDocumentClosed: vi.fn() };
+    const listener = new DocumentListener(engine as never, notifications as never);
+
+    vscodeMock.state.listeners.rename?.({
+      files: [{ oldUri: { toString: () => 'file:///workspace/course/' } }],
+    });
+
+    expect(engine.stop).toHaveBeenCalledOnce();
+    expect(notifications.notifyPinnedDocumentClosed).toHaveBeenCalledOnce();
+    listener.dispose();
+  });
+
+  it('ignora respostas de conflito obsoletas e impede sobrescrita concorrente', async () => {
+    const machine = new SyncStateMachine('STARTING');
+    let resolveFirst!: (choice: string) => void;
+    let resolveSecond!: (choice: string) => void;
+    let resolveThird!: (choice: string) => void;
+    let resolveOverwrite!: () => void;
+    const forceOverwrite = vi.fn(
+      () => new Promise<void>((resolve) => (resolveOverwrite = resolve)),
+    );
+    const notifications = new NotificationController(machine, forceOverwrite);
+    vscodeMock.window.showWarningMessage
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveFirst = resolve)))
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveSecond = resolve)))
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveThird = resolve)));
+
+    machine.transition('CONFLICT', 'publish_rejected');
+    machine.transition('PENDING', 'document_changed');
+    resolveFirst('Overwrite now');
+    await Promise.resolve();
+    expect(forceOverwrite).not.toHaveBeenCalled();
+
+    machine.transition('CONFLICT', 'publish_rejected');
+    resolveSecond('Overwrite now');
+    await Promise.resolve();
+    expect(forceOverwrite).toHaveBeenCalledOnce();
+
+    machine.transition('PENDING', 'document_changed');
+    machine.transition('CONFLICT', 'publish_rejected');
+    resolveThird('Overwrite now');
+    await Promise.resolve();
+    expect(forceOverwrite).toHaveBeenCalledOnce();
+    resolveOverwrite();
+    await Promise.resolve();
+    notifications.dispose();
+  });
+
+  it('guarda start e setTarget contra cliques concorrentes', async () => {
+    const context = createContext();
+    const engine = createEngineMock();
+    const settings = createSettingsMock({ baseUrl: 'https://dontpad.com/', pagePath: 'target' });
+    const notifications = {
+      confirmFirstPost: vi.fn(async () => true),
+      confirmTargetChange: vi.fn(async () => true),
+      notifyTargetSaved: vi.fn(),
+      notifyError: vi.fn(),
+      notifyOperationFailed: vi.fn(),
+    };
+    const provider = new DontpadProvider({ httpClient: {} as never });
+    const editor = {
+      document: {
+        uri: { toString: () => 'file:///workspace/main.ts' },
+        languageId: 'typescript',
+        getText: () => 'content',
+        version: 1,
+      },
+    };
+    vscodeMock.window.activeTextEditor = editor;
+    engine.start.mockResolvedValue({ status: 'started' });
+    const registry = new CommandRegistry({
+      context: context as never,
+      engine: engine as never,
+      settings: settings as never,
+      provider,
+      notifications: notifications as never,
+      output: vscodeMock.state.outputChannel as never,
+    });
+
+    let resolveConfirmation!: (value: boolean) => void;
+    notifications.confirmFirstPost.mockImplementation(
+      () => new Promise((resolve) => (resolveConfirmation = resolve)),
+    );
+    const firstStart = registry.start();
+    await registry.start();
+    expect(notifications.confirmFirstPost).toHaveBeenCalledOnce();
+    resolveConfirmation(true);
+    await firstStart;
+    expect(engine.start).toHaveBeenCalledOnce();
+
+    let resolvePick!: (value: unknown) => void;
+    vscodeMock.window.showQuickPick.mockImplementation(
+      () => new Promise((resolve) => (resolvePick = resolve)),
+    );
+    vscodeMock.window.showInputBox.mockResolvedValue('new-target');
+    const firstSetTarget = registry.setTarget();
+    await expect(registry.setTarget()).resolves.toBe(false);
+    expect(vscodeMock.window.showQuickPick).toHaveBeenCalledOnce();
+    resolvePick({ label: 'Dontpad', target: { baseUrl: 'https://dontpad.com/', pagePath: '' } });
+    await firstSetTarget;
+    registry.dispose();
+  });
+
+  it('persiste apenas o hash do destino e o timestamp do cooldown em globalState', async () => {
+    const context = createContext();
+    const engine = createEngineMock();
+    engine.start.mockResolvedValue({ status: 'started' });
+    const settings = createSettingsMock({
+      baseUrl: 'https://dontpad.com/',
+      pagePath: 'private-page',
+    });
+    const notifications = {
+      confirmFirstPost: vi.fn(async () => true),
+      notifyError: vi.fn(),
+      notifyOperationFailed: vi.fn(),
+    };
+    const provider = new DontpadProvider({ httpClient: {} as never });
+    vscodeMock.window.activeTextEditor = {
+      document: {
+        uri: { toString: () => 'file:///workspace/main.ts' },
+        languageId: 'typescript',
+        getText: () => 'content',
+        version: 1,
+      },
+    };
+    const registry = new CommandRegistry({
+      context: context as never,
+      engine: engine as never,
+      settings: settings as never,
+      provider,
+      notifications: notifications as never,
+      output: vscodeMock.state.outputChannel as never,
+    });
+
+    await registry.start();
+    const targetHash = context.globalState.get<string>('dontpadLiveSync.lastStartedTargetHash');
+    expect(targetHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(targetHash).not.toContain('private-page');
+    expect(context.globalState.get<number>('dontpadLiveSync.lastStartedAt')).toBeTypeOf('number');
+
+    const changedSettings = createSettingsMock({
+      baseUrl: 'https://dontpad.com/',
+      pagePath: 'different-page',
+    });
+    const blockedEngine = createEngineMock();
+    const nextRegistry = new CommandRegistry({
+      context: context as never,
+      engine: blockedEngine as never,
+      settings: changedSettings as never,
+      provider,
+      notifications: notifications as never,
+      output: vscodeMock.state.outputChannel as never,
+    });
+    await nextRegistry.start();
+    expect(blockedEngine.start).not.toHaveBeenCalled();
+    expect(notifications.notifyError).toHaveBeenCalled();
+    registry.dispose();
+    nextRegistry.dispose();
+  });
+
+  it('deactivate aguarda o stop antes de descartar recursos', async () => {
+    const context = createContext();
+    let resolveStop!: () => void;
+    const stop = vi
+      .spyOn(SyncEngine.prototype, 'stop')
+      .mockImplementation(() => new Promise<void>((resolve) => (resolveStop = resolve)) as never);
+    activate(context as never);
+    const output = vscodeMock.state.outputChannel as { dispose: ReturnType<typeof vi.fn> };
+    const shutdown = deactivate();
+    expect(output.dispose).not.toHaveBeenCalled();
+    resolveStop();
+    await shutdown;
+    expect(output.dispose).toHaveBeenCalledOnce();
+    stop.mockRestore();
+  });
+
+  it('activate registra os 12 comandos e deactivate encerra engine e todos os recursos', async () => {
     const context = createContext();
     const stop = vi.spyOn(SyncEngine.prototype, 'stop');
     activate(context as never);
@@ -360,7 +616,7 @@ describe('Presentation VS Code', () => {
     const disposeSpies = context.subscriptions.map((subscription) =>
       vi.spyOn(subscription, 'dispose'),
     );
-    deactivate();
+    await deactivate();
     expect(stop).toHaveBeenCalledOnce();
     expect(disposeSpies.every((dispose) => dispose.mock.calls.length > 0)).toBe(true);
     expect(

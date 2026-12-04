@@ -10,19 +10,27 @@ export class SettingsController implements ConfigurationStore, vscode.Disposable
   private readonly context: vscode.ExtensionContext;
   private readonly listeners = new Set<(config: ExtensionConfig) => void>();
   private readonly configurationListener: vscode.Disposable;
+  private readonly workspaceTrustListener: vscode.Disposable;
   private savingTarget = false;
-  private pendingConfigurationChange = false;
+  private suppressTargetConfigurationChange = false;
 
   constructor(context: vscode.ExtensionContext) {
     this.context = context;
     this.configurationListener = vscode.workspace.onDidChangeConfiguration((event) => {
       if (!event.affectsConfiguration('dontpadLiveSync')) return;
-      if (this.savingTarget) {
-        this.pendingConfigurationChange = true;
+      if (
+        this.suppressTargetConfigurationChange &&
+        event.affectsConfiguration('dontpadLiveSync.targetBaseUrl')
+      ) {
+        this.suppressTargetConfigurationChange = false;
         return;
       }
+      if (this.savingTarget) return;
       this.emitChange();
     });
+    this.workspaceTrustListener = vscode.workspace.onDidGrantWorkspaceTrust(() =>
+      this.emitChange(),
+    );
   }
 
   getConfig(): ExtensionConfig {
@@ -57,6 +65,7 @@ export class SettingsController implements ConfigurationStore, vscode.Disposable
 
   async saveTarget(input: TargetInput): Promise<void> {
     this.savingTarget = true;
+    this.suppressTargetConfigurationChange = this.getConfig().targetBaseUrl !== input.baseUrl;
     try {
       await vscode.workspace
         .getConfiguration('dontpadLiveSync')
@@ -64,10 +73,7 @@ export class SettingsController implements ConfigurationStore, vscode.Disposable
       await this.context.globalState.update(LOCAL_TARGET_PATH_KEY, input.pagePath);
     } finally {
       this.savingTarget = false;
-      if (this.pendingConfigurationChange) {
-        this.pendingConfigurationChange = false;
-        this.emitChange();
-      }
+      this.emitChange();
     }
   }
 
@@ -88,6 +94,7 @@ export class SettingsController implements ConfigurationStore, vscode.Disposable
 
   dispose(): void {
     this.configurationListener.dispose();
+    this.workspaceTrustListener.dispose();
     this.listeners.clear();
   }
 

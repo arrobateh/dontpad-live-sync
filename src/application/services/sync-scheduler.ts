@@ -22,9 +22,9 @@ const SUSPENDED_STATES = new Set<SyncState>([
 
 export class SyncScheduler {
   private readonly clock: Clock;
-  private readonly debounceMs: number;
-  private readonly minIntervalMs: number;
-  private readonly maxWaitMs: number;
+  private debounceMs: number;
+  private minIntervalMs: number;
+  private maxWaitMs: number;
   private readonly getLastFlushAt: () => number;
   private readonly onFlushStart: (timestamp: number) => void;
   private readonly onFlush: SyncSchedulerOptions['onFlush'];
@@ -69,6 +69,16 @@ export class SyncScheduler {
     if (SUSPENDED_STATES.has(state)) {
       this.clearAllTimers();
     } else if (this.pending) {
+      this.armMaxWait();
+      this.armDebounce();
+    }
+  }
+
+  updateOptions(options: { debounceMs: number; minIntervalMs: number; maxWaitMs: number }): void {
+    this.debounceMs = options.debounceMs;
+    this.minIntervalMs = Math.max(5500, options.minIntervalMs);
+    this.maxWaitMs = options.maxWaitMs;
+    if (this.pending && !SUSPENDED_STATES.has(this.state)) {
       this.armMaxWait();
       this.armDebounce();
     }

@@ -53,12 +53,16 @@ function sanitizeValue(value: unknown, seen: WeakSet<object>): unknown {
 
 /** Logger sem dependência de plataforma, com filtragem e sanitização na fronteira de saída. */
 export class SanitizedLogger implements Logger {
-  private readonly threshold: number;
+  private threshold: number;
   private readonly sink: LogSink;
 
   constructor(level: LogLevel = 'info', sink: LogSink = (line) => console.log(line)) {
     this.threshold = LOG_LEVELS.indexOf(level);
     this.sink = sink;
+  }
+
+  setLevel(level: LogLevel): void {
+    this.threshold = LOG_LEVELS.indexOf(level);
   }
 
   debug(message: string, meta?: SanitizedLogMeta): void {

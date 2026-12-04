@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as vscode from 'vscode';
 import type { SyncEngine } from '../../../application/services/sync-engine';
 import type { ExtensionConfig } from '../../../domain/types/config';
@@ -9,7 +10,8 @@ import { messages } from '../i18n/messages';
 import type { NotificationController } from '../ui/notification-controller';
 
 const FIRST_POST_CONFIRMED_KEY = 'dontpadLiveSync.firstPostConfirmed';
-const LAST_STARTED_TARGET_KEY = 'dontpadLiveSync.lastStartedTarget';
+const LEGACY_LAST_STARTED_TARGET_KEY = 'dontpadLiveSync.lastStartedTarget';
+const LAST_STARTED_TARGET_HASH_KEY = 'dontpadLiveSync.lastStartedTargetHash';
 const LAST_STARTED_AT_KEY = 'dontpadLiveSync.lastStartedAt';
 const COOLDOWN_MS = 10 * 60 * 1000;
 
@@ -29,6 +31,7 @@ interface TargetPresetQuickPickItem extends vscode.QuickPickItem {
 export class CommandRegistry implements vscode.Disposable {
   private readonly dependencies: CommandRegistryDependencies;
   private readonly subscriptions: vscode.Disposable[] = [];
+  private busy = false;
 
   constructor(dependencies: CommandRegistryDependencies) {
     this.dependencies = dependencies;
@@ -52,6 +55,10 @@ export class CommandRegistry implements vscode.Disposable {
   }
 
   async setTarget(): Promise<boolean> {
+    return this.runExclusive(() => this.setTargetUnlocked(), false);
+  }
+
+  private async setTargetUnlocked(): Promise<boolean> {
     const { provider, settings, notifications } = this.dependencies;
     const presets = provider.getEndpointPresets();
     const choices: TargetPresetQuickPickItem[] = presets.map((preset) => ({
@@ -101,6 +108,10 @@ export class CommandRegistry implements vscode.Disposable {
   }
 
   async start(): Promise<void> {
+    await this.runExclusive(() => this.startUnlocked(), undefined);
+  }
+
+  private async startUnlocked(): Promise<void> {
     const { engine, provider, settings, context, notifications } = this.dependencies;
     const editor = vscode.window.activeTextEditor;
     if (!editor) {
@@ -130,9 +141,11 @@ export class CommandRegistry implements vscode.Disposable {
     }
 
     const targetIdentity = targetKey(targetInput);
-    const lastTarget = context.globalState.get<string>(LAST_STARTED_TARGET_KEY);
+    const targetHash = createHash('sha256').update(targetIdentity).digest('hex');
+    await context.globalState.update(LEGACY_LAST_STARTED_TARGET_KEY, undefined);
+    const lastTargetHash = context.globalState.get<string>(LAST_STARTED_TARGET_HASH_KEY);
     const lastStartedAt = context.globalState.get<number>(LAST_STARTED_AT_KEY, 0);
-    if (lastTarget !== undefined && lastTarget !== targetIdentity) {
+    if (lastTargetHash !== undefined && lastTargetHash !== targetHash) {
       const remainingMs = COOLDOWN_MS - (Date.now() - lastStartedAt);
       if (remainingMs > 0) {
         notifications.notifyError(messages.cooldownActive(Math.ceil(remainingMs / 60000)));
@@ -167,7 +180,7 @@ export class CommandRegistry implements vscode.Disposable {
         result = await engine.start({ ...startParams, allowOverwriteExisting: true });
       }
       if (result.status === 'started') {
-        await context.globalState.update(LAST_STARTED_TARGET_KEY, targetIdentity);
+        await context.globalState.update(LAST_STARTED_TARGET_HASH_KEY, targetHash);
         await context.globalState.update(LAST_STARTED_AT_KEY, Date.now());
       }
     } catch (error) {
@@ -199,12 +212,14 @@ export class CommandRegistry implements vscode.Disposable {
   }
 
   async changeDocument(): Promise<void> {
-    if (!vscode.window.activeTextEditor) {
-      this.dependencies.notifications.notifyError(messages.noActiveEditor());
-      return;
-    }
-    this.dependencies.engine.stop();
-    await this.start();
+    await this.runExclusive(async () => {
+      if (!vscode.window.activeTextEditor) {
+        this.dependencies.notifications.notifyError(messages.noActiveEditor());
+        return;
+      }
+      this.dependencies.engine.stop();
+      await this.startUnlocked();
+    }, undefined);
   }
 
   async copyLink(): Promise<void> {
@@ -291,13 +306,26 @@ export class CommandRegistry implements vscode.Disposable {
   }
 
   async reset(): Promise<void> {
-    const { engine, settings, context } = this.dependencies;
-    engine.stop();
-    await settings.saveLocalTargetPath('');
-    await context.globalState.update(FIRST_POST_CONFIRMED_KEY, undefined);
-    await context.globalState.update(LAST_STARTED_TARGET_KEY, undefined);
-    await context.globalState.update(LAST_STARTED_AT_KEY, undefined);
-    void vscode.window.showInformationMessage(messages.resetComplete());
+    await this.runExclusive(async () => {
+      const { engine, settings, context } = this.dependencies;
+      engine.stop();
+      await settings.saveLocalTargetPath('');
+      await context.globalState.update(FIRST_POST_CONFIRMED_KEY, undefined);
+      await context.globalState.update(LEGACY_LAST_STARTED_TARGET_KEY, undefined);
+      await context.globalState.update(LAST_STARTED_TARGET_HASH_KEY, undefined);
+      await context.globalState.update(LAST_STARTED_AT_KEY, undefined);
+      void vscode.window.showInformationMessage(messages.resetComplete());
+    }, undefined);
+  }
+
+  private async runExclusive<T>(operation: () => Promise<T>, busyResult: T): Promise<T> {
+    if (this.busy) return busyResult;
+    this.busy = true;
+    try {
+      return await operation();
+    } finally {
+      this.busy = false;
+    }
   }
 
   private register(id: string, handler: () => unknown): void {

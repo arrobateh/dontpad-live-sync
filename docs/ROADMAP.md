@@ -8,8 +8,8 @@ Fases e versões conforme o PRD. O status abaixo reflete a validação de T015 e
 | 1 — Fundação | 0.0.2 | Repositório, TypeScript, lint, testes, estrutura, contratos, CI e documentação inicial | Concluída |
 | 2 — Núcleo de sincronização | 0.0.3 | Session Controller, snapshot, engine, scheduler, deduplicação, retry, concorrência e estados | Concluída |
 | 3 — Integração | 0.0.4 | Provider Dontpad, HTTP, validação, publicação/verificação, respostas e mocks | Concluída |
-| 4 — Interface | 0.0.5 | Comandos, listener, status, configurações, notificações e i18n | Em validação |
-| 5 — Segurança e qualidade | 0.0.6 | Privacy Guard, scanner, bloqueios, Workspace Trust, logs, testes, acessibilidade e auditoria | Planejada |
+| 4 — Interface | 0.0.5 | Comandos, listener, status, configurações, notificações e i18n | Concluída |
+| 5 — Segurança e qualidade | 0.0.6 | Privacy Guard, scanner, bloqueios, Workspace Trust, logs, testes, acessibilidade e auditoria | Em validação |
 | 6 — MVP | 0.1.0 | Extensão funcional, VSIX, documentação, testes e release após aprovação | Planejada |
 | 7 — Piloto educacional | 0.2.0 | Piloto, feedback e ajustes de usabilidade | Planejada |
 | 8 — Release pública | 1.0.0 | Marketplace, documentação, políticas e release estável | Planejada |

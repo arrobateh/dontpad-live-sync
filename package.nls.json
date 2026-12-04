@@ -7,7 +7,6 @@
   "configuration.targetBaseUrl.description": "Base URL of the target page. Validated against the provider allowlist; explicit ports, query strings and fragments are rejected.",
   "configuration.targetBaseUrl.enum.dontpad": "Dontpad (https://dontpad.com/).",
   "configuration.targetBaseUrl.enum.www": "Dontpad (https://www.dontpad.com/).",
-  "configuration.targetPath.description": "Target page path suffix, kept separate from the base URL. Stored locally; empty until configured.",
   "configuration.syncIntervalMs.description": "Minimum interval between sync requests, in milliseconds. Never below 5500 ms.",
   "configuration.debounceMs.description": "Debounce delay before syncing after a document change, in milliseconds.",
   "configuration.maxWaitMs.description": "Maximum wait before forcing a pending sync, in milliseconds.",

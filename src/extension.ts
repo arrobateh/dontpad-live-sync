@@ -46,7 +46,18 @@ export function activate(context: vscode.ExtensionContext): void {
     notifications,
     output,
   });
-  const configurationListener = settings.onChange(() => {
+  const configurationListener = settings.onChange((updated) => {
+    logger.setLevel(updated.logLevel);
+    httpClient.setTimeoutMs(updated.requestTimeoutMs);
+    privacyGuard.updateOptions({
+      maxBytes: updated.maxDocumentSizeKB * 1024,
+      secretDetection: updated.secretDetection,
+    });
+    engine.updateSchedulerOptions({
+      debounceMs: updated.debounceMs,
+      minIntervalMs: updated.syncIntervalMs,
+      maxWaitMs: updated.maxWaitMs,
+    });
     logger.info('As configurações Dontpad Live Sync foram atualizadas.');
   });
 
@@ -63,11 +74,11 @@ export function activate(context: vscode.ExtensionContext): void {
   lifecycle = { engine, disposables };
 }
 
-export function deactivate(): void {
+export async function deactivate(): Promise<void> {
   const active = lifecycle;
   lifecycle = undefined;
   if (!active) return;
-  active.engine.stop();
+  await Promise.resolve(active.engine.stop());
   for (const disposable of active.disposables) disposable.dispose();
   active.disposables.length = 0;
 }

@@ -19,7 +19,6 @@
   "configuration.targetBaseUrl.enum.dontpad": "Endpoint padrão do Dontpad.",
   "configuration.targetBaseUrl.enum.www": "Endpoint alternativo do Dontpad.",
   "configuration.targetBaseUrl.description": "URL base permitida para a configuração privada do destino.",
-  "configuration.targetPath.description": "O caminho da página é armazenado no estado local da extensão, não nas configurações do workspace.",
   "configuration.syncIntervalMs.description": "Intervalo mínimo entre requisições de publicação (milissegundos).",
   "configuration.debounceMs.description": "Atraso após edições antes de agendar a sincronização (milissegundos).",
   "configuration.maxWaitMs.description": "Atraso máximo antes de sincronizar alterações pendentes (milissegundos).",

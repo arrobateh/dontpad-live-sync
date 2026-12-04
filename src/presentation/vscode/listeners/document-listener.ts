@@ -14,6 +14,7 @@ export class DocumentListener implements vscode.Disposable {
     this.notifications = notifications;
     this.subscriptions = [
       vscode.workspace.onDidChangeTextDocument((event) => {
+        if (event.contentChanges.length === 0) return;
         const uri = event.document.uri.toString();
         const session = this.engine.session;
         if (!session || !session.isAuthorizedDocument(uri)) return;
@@ -26,7 +27,12 @@ export class DocumentListener implements vscode.Disposable {
         const session = this.engine.session;
         if (!session) return;
         const pinnedUri = session.pinnedDocument.uri;
-        if (event.files.some(({ oldUri }) => oldUri.toString() === pinnedUri)) {
+        if (
+          event.files.some(({ oldUri }) => {
+            const oldPath = oldUri.toString().replace(/\/+$/, '');
+            return pinnedUri === oldPath || pinnedUri.startsWith(`${oldPath}/`);
+          })
+        ) {
           this.stopPinnedSession();
         }
       }),

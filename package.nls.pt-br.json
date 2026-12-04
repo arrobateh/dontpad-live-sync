@@ -7,7 +7,6 @@
   "configuration.targetBaseUrl.description": "URL base da página de destino. Validada contra a allowlist do provedor; portas explícitas, query strings e fragmentos são rejeitados.",
   "configuration.targetBaseUrl.enum.dontpad": "Dontpad (https://dontpad.com/).",
   "configuration.targetBaseUrl.enum.www": "Dontpad (https://www.dontpad.com/).",
-  "configuration.targetPath.description": "Sufixo do caminho da página de destino, mantido separado da URL base. Armazenado localmente; vazio até ser configurado.",
   "configuration.syncIntervalMs.description": "Intervalo mínimo entre requisições de sincronização, em milissegundos. Nunca abaixo de 5500 ms.",
   "configuration.debounceMs.description": "Atraso de debounce antes de sincronizar após uma alteração no documento, em milissegundos.",
   "configuration.maxWaitMs.description": "Espera máxima antes de forçar uma sincronização pendente, em milissegundos.",

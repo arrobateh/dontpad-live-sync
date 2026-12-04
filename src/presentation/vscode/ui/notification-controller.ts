@@ -5,9 +5,12 @@ import { messages } from '../i18n/messages';
 
 export class NotificationController implements vscode.Disposable {
   private readonly removeTransitionListener?: () => void;
+  private readonly stateMachine?: SyncStateMachine;
   private forceOverwrite?: () => Promise<void>;
+  private forceOverwriteInProgress = false;
 
   constructor(stateMachine?: SyncStateMachine, onForceOverwrite?: () => Promise<void>) {
+    this.stateMachine = stateMachine;
     this.forceOverwrite = onForceOverwrite;
     if (stateMachine) {
       this.removeTransitionListener = stateMachine.onTransition((_previous, next, reason) =>
@@ -84,7 +87,17 @@ export class NotificationController implements vscode.Disposable {
       void vscode.window
         .showWarningMessage(messages.conflict(), messages.forceOverwrite())
         .then((choice) => {
-          if (choice === messages.forceOverwrite()) void this.runForceOverwrite();
+          if (
+            choice !== messages.forceOverwrite() ||
+            this.stateMachine?.state !== 'CONFLICT' ||
+            this.forceOverwriteInProgress
+          ) {
+            return;
+          }
+          this.forceOverwriteInProgress = true;
+          void this.runForceOverwrite().finally(() => {
+            this.forceOverwriteInProgress = false;
+          });
         });
     } else if (state === 'RATE_LIMITED') {
       void this.notifyRateLimited();

@@ -2,6 +2,17 @@
 
 Alterações relevantes do projeto. O formato segue, de forma adaptada, Keep a Changelog.
 
+## [0.0.6] — 2026-12-03
+
+### Adicionado
+
+- Suíte dedicada de segurança e resiliência para URL/path, proteção contra segredos, pinning, redirects, limites HTTP, retries, timeout, conflito e respostas inválidas, totalmente offline.
+- Políticas consolidadas de privacidade e plano de testes com matriz CA-001 a CA-015.
+
+### Alterado
+
+- Atualização da versão da extensão e do User-Agent para 0.0.6 via `EXTENSION_VERSION`.
+
 ## [0.0.5] — 2026-12-03
 
 ### Adicionado

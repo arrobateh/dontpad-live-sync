@@ -75,8 +75,8 @@ function utf8ByteLength(value: string): number {
 
 /** Protege documentos e destinos sensíveis sem expor conteúdo detectado. */
 export class PrivacyGuardService implements PrivacyGuard {
-  private readonly maxBytes: number;
-  private readonly secretDetection: boolean;
+  private maxBytes: number;
+  private secretDetection: boolean;
   private readonly sensitivePatterns: readonly string[];
 
   constructor(options: PrivacyGuardOptions | readonly string[] = {}) {
@@ -94,6 +94,13 @@ export class PrivacyGuardService implements PrivacyGuard {
       ...BUILT_IN_SENSITIVE_PATTERNS,
       ...(normalizedOptions.additionalSensitivePatterns ?? []),
     ];
+  }
+
+  updateOptions(options: { maxBytes: number; secretDetection: boolean }): void {
+    if (Number.isFinite(options.maxBytes) && options.maxBytes > 0) {
+      this.maxBytes = options.maxBytes;
+    }
+    this.secretDetection = options.secretDetection;
   }
 
   check(snapshot: DocumentSnapshot): PrivacyCheckResult {

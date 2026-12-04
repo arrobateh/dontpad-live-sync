@@ -19,7 +19,6 @@
   "configuration.targetBaseUrl.enum.dontpad": "Default Dontpad endpoint.",
   "configuration.targetBaseUrl.enum.www": "Alternative Dontpad endpoint.",
   "configuration.targetBaseUrl.description": "Allowed base URL for the private target setting.",
-  "configuration.targetPath.description": "Page path is stored in local extension state, not workspace settings.",
   "configuration.syncIntervalMs.description": "Minimum interval between publish requests (milliseconds).",
   "configuration.debounceMs.description": "Delay after edits before scheduling synchronization (milliseconds).",
   "configuration.maxWaitMs.description": "Maximum delay before pending edits are synchronized (milliseconds).",

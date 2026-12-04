@@ -49,7 +49,7 @@ export class SyncEngine {
   private readonly logger: Logger;
   private readonly retryPolicy: RetryPolicy;
   private readonly sessionIdFactory: () => string;
-  private readonly schedulerOptions: SyncEngineDependencies['scheduler'];
+  private schedulerOptions: SyncEngineDependencies['scheduler'];
   private scheduler: SyncScheduler;
   private activeSessionId: string | null = null;
   private controller: AbortController | null = null;
@@ -58,7 +58,7 @@ export class SyncEngine {
   private attempt = 0;
   private stopped = true;
   private lastFlushAt = Number.NEGATIVE_INFINITY;
-  private readonly minIntervalMs: number;
+  private minIntervalMs: number;
   private retryNeedsReconciliation = false;
   private forceOverwriteInProgress = false;
   private forceWait: { timer: TimerHandle; resolve: () => void } | null = null;
@@ -240,6 +240,16 @@ export class SyncEngine {
       if (this.retryNeedsReconciliation) void this.runRetry(this.session.id, this.latestSnapshot);
       else this.scheduler.schedule(this.latestSnapshot);
     }
+  }
+
+  updateSchedulerOptions(options: {
+    debounceMs: number;
+    minIntervalMs: number;
+    maxWaitMs: number;
+  }): void {
+    this.schedulerOptions = { ...options };
+    this.minIntervalMs = Math.max(5500, options.minIntervalMs);
+    this.scheduler.updateOptions(options);
   }
 
   stop(): void {

@@ -1,1 +1,1 @@
-export const EXTENSION_VERSION = '0.0.5';
+export const EXTENSION_VERSION = '0.0.6';

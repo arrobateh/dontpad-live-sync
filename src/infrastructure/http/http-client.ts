@@ -34,7 +34,7 @@ export interface HttpTextResponse {
 export class HttpClient {
   private readonly fetchImpl: typeof fetch;
   private readonly clock: Clock;
-  private readonly timeoutMs: number;
+  private timeoutMs: number;
 
   constructor(options: HttpClientOptions = {}) {
     this.fetchImpl = options.fetchImpl ?? globalThis.fetch;
@@ -44,6 +44,10 @@ export class HttpClient {
 
   now(): number {
     return this.clock.now();
+  }
+
+  setTimeoutMs(timeoutMs: number): void {
+    this.timeoutMs = timeoutMs;
   }
 
   get(url: string, options: HttpRequestOptions = {}): Promise<Response> {
