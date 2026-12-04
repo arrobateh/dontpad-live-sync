@@ -2,6 +2,14 @@
 
 Alterações relevantes do projeto. O formato segue, de forma adaptada, Keep a Changelog.
 
+## [0.0.3] — 2026-12-03
+
+### Adicionado
+
+- Núcleo de sincronização com snapshots normalizados, sessão pinada, estados validados, deduplicação, scheduler coalescente e retry com backoff.
+- Bootstrap remoto obrigatório, proteção de privacidade, política de conflito segura e publicação única forçada após confirmação explícita.
+- Testes unitários determinísticos para estados, retries, concorrência, temporização e condições de segurança.
+
 ## [0.0.2] — 2026-12-03
 
 ### Adicionado

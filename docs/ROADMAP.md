@@ -5,8 +5,8 @@ Fases e versões conforme o PRD. O status abaixo reflete o registro da tarefa do
 | Fase | Versão | Escopo/entregáveis do PRD | Status |
 |---|---|---|---|
 | 0 — Pesquisa e viabilidade | 0.0.1 | Pesquisa, validação de regras, PoC, testes controlados, relatório e decisão | Concluída; GO condicional aprovado em 03/12/2026 |
-| 1 — Fundação | 0.0.2 | Repositório, TypeScript, lint, testes, estrutura, contratos, CI e documentação inicial | Em execução |
-| 2 — Núcleo de sincronização | 0.0.3 | Session Controller, snapshot, engine, scheduler, deduplicação, retry, concorrência e estados | Planejada |
+| 1 — Fundação | 0.0.2 | Repositório, TypeScript, lint, testes, estrutura, contratos, CI e documentação inicial | Concluída |
+| 2 — Núcleo de sincronização | 0.0.3 | Session Controller, snapshot, engine, scheduler, deduplicação, retry, concorrência e estados | Em validação |
 | 3 — Integração | 0.0.4 | Provider Dontpad, HTTP, validação, publicação/verificação, respostas e mocks | Planejada |
 | 4 — Interface | 0.0.5 | Comandos, listener, status, configurações, notificações e i18n | Planejada |
 | 5 — Segurança e qualidade | 0.0.6 | Privacy Guard, scanner, bloqueios, Workspace Trust, logs, testes, acessibilidade e auditoria | Planejada |

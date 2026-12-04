@@ -1,27 +1,34 @@
-import type { ValidatedTarget } from './target';
-
 export type SyncState =
-  'IDLE' | 'READY' | 'SYNCING' | 'PAUSED' | 'CONFLICT' | 'RATE_LIMITED' | 'ERROR' | 'BLOCKED';
+  | 'IDLE'
+  | 'STARTING'
+  | 'CONNECTED'
+  | 'PENDING'
+  | 'SYNCING'
+  | 'SYNCED'
+  | 'PAUSED'
+  | 'CONFLICT'
+  | 'RATE_LIMITED'
+  | 'OFFLINE'
+  | 'BLOCKED'
+  | 'ERROR'
+  | 'STOPPING';
 
 export type ConflictPolicy = 'safe' | 'instructor_override';
 
 export interface DocumentSnapshot {
   readonly uri: string;
+  readonly documentUri: string;
   readonly version: number;
   readonly content: string;
   readonly sha256: string;
   readonly sizeBytes: number;
+  readonly utf8Bytes: number;
   readonly capturedAt: number;
 }
 
-export interface SyncSession {
-  readonly id: string;
-  readonly state: SyncState;
-  readonly documentUri: string;
-  readonly target: ValidatedTarget;
-  readonly conflictPolicy: ConflictPolicy;
-  readonly startedAt: number;
-  readonly lastConfirmedAt?: number;
+export interface PinnedDocumentRef {
+  readonly uri: string;
+  readonly languageId: string;
 }
 
 export interface SyncResult {
@@ -49,11 +56,17 @@ export interface ReadResult {
   readonly latencyMs: number;
 }
 
+export interface ReadOptions {
+  readonly lastModified?: number;
+  readonly signal?: AbortSignal;
+}
+
 export interface PublishOptions {
   readonly lastModified: number;
   readonly force: boolean;
   readonly maxBytes?: number;
   readonly timeoutMs?: number;
+  readonly signal?: AbortSignal;
 }
 
 export interface PublishResult {
@@ -61,6 +74,10 @@ export interface PublishResult {
   readonly status: number;
   readonly latencyMs: number;
   readonly bytes: number;
+}
+
+export interface VerifyOptions {
+  readonly signal?: AbortSignal;
 }
 
 export interface VerifyResult {

@@ -75,6 +75,8 @@ describe('composeAndValidateTarget', () => {
     expect(() => compose('', 'aula')).toThrow(InvalidTargetError);
     expect(() => compose('https://user:pass@dontpad.com/', 'aula')).toThrow(InvalidTargetError);
     expect(() => compose('https://user@dontpad.com/', 'aula')).toThrow(/Credenciais/);
+    expect(() => compose('https://@dontpad.com/', 'aula')).toThrow(/Credenciais/);
+    expect(() => compose('https:\\\\dontpad.com/', 'aula')).toThrow(InvalidTargetError);
   });
 
   it('rejeita porta explícita, inclusive a padrão antes da normalização', () => {
@@ -104,10 +106,38 @@ describe('composeAndValidateTarget', () => {
     expect(() => compose('https://dontpad.com/', 'a\\b')).toThrow(/invertidas/);
   });
 
-  it('rejeita caracteres de controle', () => {
+  it('rejeita caracteres de controle C0 e C1', () => {
     expect(() => compose('https://dontpad.com/', 'au\u0000la')).toThrow(InvalidTargetError);
     expect(() => compose('https://dontpad.com/', 'aula\n')).toThrow(/controle/);
     expect(() => compose('https://dontpad.com/', 'aula\u007f')).toThrow(/controle/);
+    expect(() => compose('https://dontpad.com/', 'aula\u0085')).toThrow(/controle/);
+    expect(() => compose('https://dontpad.com\u0085/', 'aula')).toThrow(/controle/);
+  });
+
+  it('rejeita caminhos com espaços nas bordas ou no interior', () => {
+    expect(() => compose('https://dontpad.com/', ' aula')).toThrow(InvalidTargetError);
+    expect(() => compose('https://dontpad.com/', 'aula ')).toThrow(InvalidTargetError);
+    expect(() => compose('https://dontpad.com/', 'aula da turma')).toThrow(InvalidTargetError);
+    expect(() => compose(' https://dontpad.com/', 'aula')).toThrow(InvalidTargetError);
+    expect(() => compose('https://dontpad.com/ ', 'aula')).toThrow(InvalidTargetError);
+  });
+
+  it('rejeita codificação percentual e nomes que tentam contornar rotas reservadas', () => {
+    for (const path of ['%2e%2e', '%2f', 'policy%2dcontent', 'foo.js%6fn']) {
+      expect(() => compose('https://dontpad.com/', path)).toThrow(InvalidTargetError);
+    }
+  });
+
+  it('rejeita Unicode e homógrafos no caminho', () => {
+    expect(() => compose('https://dontpad.com/', 'aula-é')).toThrow(InvalidTargetError);
+    expect(() => compose('https://dontpad.com/', 'pаypal')).toThrow(InvalidTargetError);
+  });
+
+  it('rejeita comprimento e profundidade acima dos limites', () => {
+    expect(() => compose('https://dontpad.com/', 'a'.repeat(257))).toThrow(/comprimento/);
+    expect(() => compose('https://dontpad.com/', Array(11).fill('a').join('/'))).toThrow(
+      /profundidade/,
+    );
   });
 
   it('rejeita rotas e sufixos reservados em qualquer segmento', () => {

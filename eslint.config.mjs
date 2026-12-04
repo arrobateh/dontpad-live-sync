@@ -15,8 +15,8 @@ export default tseslint.config(
     },
   },
   {
-    // Camadas domain e ports não podem depender do VS Code.
-    files: ['src/domain/**/*.ts', 'src/ports/**/*.ts'],
+    // Camadas domain, ports e application não podem depender do VS Code.
+    files: ['src/domain/**/*.ts', 'src/ports/**/*.ts', 'src/application/**/*.ts'],
     rules: {
       'no-restricted-imports': [
         'error',
@@ -24,7 +24,8 @@ export default tseslint.config(
           paths: [
             {
               name: 'vscode',
-              message: 'src/domain e src/ports devem permanecer independentes do VS Code.',
+              message:
+                'src/domain, src/ports e src/application devem permanecer independentes do VS Code.',
             },
           ],
         },

@@ -1,9 +1,6 @@
-import type { DocumentSnapshot } from '../domain/types/sync';
+import type { DocumentSnapshot, PinnedDocumentRef } from '../domain/types/sync';
 
-export interface PinnedDocumentRef {
-  readonly uri: string;
-  readonly languageId: string;
-}
+export type { PinnedDocumentRef } from '../domain/types/sync';
 
 export interface DocumentSource {
   pinActiveDocument(): Promise<PinnedDocumentRef>;

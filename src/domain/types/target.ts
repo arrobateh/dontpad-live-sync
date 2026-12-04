@@ -22,6 +22,8 @@ export interface ValidatedTarget {
 }
 
 export const MASKED_PATH_PLACEHOLDER = '***';
+export const MAX_PAGE_PATH_LENGTH = 256;
+export const MAX_PAGE_PATH_DEPTH = 10;
 
 export const DEFAULT_DONTPAD_BASE_URL = 'https://dontpad.com/';
 
@@ -49,7 +51,7 @@ export const DONTPAD_ENDPOINT_PRESETS: readonly EndpointPreset[] = [
 function hasControlCharacters(value: string): boolean {
   for (const character of value) {
     const code = character.codePointAt(0) ?? 0;
-    if (code <= 0x1f || code === 0x7f) return true;
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) return true;
   }
   return false;
 }
@@ -69,14 +71,14 @@ export function composeAndValidateTarget(
   allowedBaseUrls: readonly string[],
   providerId: string,
 ): ValidatedTarget {
-  const baseUrl = validateBaseUrl(input.baseUrl, allowedBaseUrls);
+  const normalizedBaseUrl = validateBaseUrl(input.baseUrl, allowedBaseUrls);
   const pagePath = validatePagePath(input.pagePath);
 
   return {
     providerId,
-    baseUrl,
+    baseUrl: normalizedBaseUrl,
     pagePath,
-    canonicalUrl: `${baseUrl}${pagePath}`,
+    canonicalUrl: `${normalizedBaseUrl}${pagePath}`,
     maskedPath: maskPath(pagePath),
   };
 }
@@ -87,6 +89,15 @@ function validateBaseUrl(raw: string, allowedBaseUrls: readonly string[]): strin
   }
   if (hasControlCharacters(raw)) {
     throw new InvalidTargetError('A URL base contém caracteres de controle.');
+  }
+  if (raw !== raw.trim()) {
+    throw new InvalidTargetError('A URL base não pode conter espaços nas extremidades.');
+  }
+  if (raw.includes('@')) {
+    throw new InvalidTargetError('Credenciais embutidas não são permitidas na URL base.');
+  }
+  if (raw.includes('\\')) {
+    throw new InvalidTargetError('Barras invertidas não são permitidas na URL base.');
   }
   if (raw.includes('?') || raw.includes('#')) {
     throw new InvalidTargetError('Query string e fragmento não são permitidos na URL base.');
@@ -158,6 +169,12 @@ function validatePagePath(raw: string): string {
   if (hasControlCharacters(raw)) {
     throw new InvalidTargetError('O caminho da página contém caracteres de controle.');
   }
+  if (raw !== raw.trim()) {
+    throw new InvalidTargetError('O caminho da página não pode conter espaços nas extremidades.');
+  }
+  if (raw.includes(' ')) {
+    throw new InvalidTargetError('Espaços internos não são permitidos no caminho da página.');
+  }
   if (raw.includes('?') || raw.includes('#')) {
     throw new InvalidTargetError(
       'Query string e fragmento não são permitidos no caminho da página.',
@@ -166,8 +183,14 @@ function validatePagePath(raw: string): string {
   if (raw.includes('\\')) {
     throw new InvalidTargetError('Barras invertidas não são permitidas no caminho da página.');
   }
+  if (raw.includes('%')) {
+    throw new InvalidTargetError('Codificação percentual não é permitida no caminho da página.');
+  }
 
   const normalized = stripEdgeSlashes(raw);
+  if (normalized.length > MAX_PAGE_PATH_LENGTH) {
+    throw new InvalidTargetError('O caminho da página excede o limite de comprimento.');
+  }
   if (normalized === '') {
     throw new InvalidTargetError('O caminho da página não pode ser vazio.');
   }
@@ -176,8 +199,14 @@ function validatePagePath(raw: string): string {
   }
 
   const segments = normalized.split('/');
+  if (segments.length > MAX_PAGE_PATH_DEPTH) {
+    throw new InvalidTargetError('O caminho da página excede o limite de profundidade.');
+  }
   if (segments.some((segment) => segment === '')) {
     throw new InvalidTargetError('Segmentos vazios não são permitidos no caminho da página.');
+  }
+  if (segments.some((segment) => !/^[A-Za-z0-9._-]+$/.test(segment))) {
+    throw new InvalidTargetError('O caminho da página contém caracteres não permitidos.');
   }
   if (segments.some((segment) => segment === '..' || segment === '.')) {
     throw new InvalidTargetError('Segmentos de caminho relativos não são permitidos.');
