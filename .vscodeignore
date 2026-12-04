@@ -1,14 +1,20 @@
-.vscode/**
-.github/**
-src/**
-tests/**
-scripts/**
-docs/**
-poc/**
-node_modules/**
-tsconfig.json
-vitest.config.ts
-eslint.config.mjs
-.prettierrc
-.prettierignore
-.gitignore
+# Strict package allowlist
+**
+!dist/extension.js
+!package.json
+!package.nls.json
+!package.nls.pt-br.json
+!l10n/bundle.l10n.json
+!l10n/bundle.l10n.pt-br.json
+!README.md
+!CHANGELOG.md
+!LICENSE
+!resources/icon.png
+
+# Explicitly excluded from the VSIX
+dist/*.map
+*.vsix
+README.pt-BR.md
+CODE_OF_CONDUCT.md
+CONTRIBUTING.md
+SECURITY.md

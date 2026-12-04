@@ -1,6 +1,7 @@
 {
   "extension.displayName": "Dontpad Live Sync",
   "extension.description": "Compartilhe um documento do VS Code ao vivo em uma página do Dontpad durante aulas, com proteções de privacidade e limites conservadores de requisição.",
+  "capabilities.untrustedWorkspaces.description": "A sincronização é limitada em workspaces não confiáveis. Revise e confie neste projeto antes de configurar um destino ou publicar o conteúdo de documentos.",
   "configuration.title": "Dontpad Live Sync",
   "configuration.provider.description": "Preset do provedor usado para selecionar e validar o endpoint de destino.",
   "configuration.provider.enum.dontpad": "Dontpad (https://dontpad.com/).",

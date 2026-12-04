@@ -2,6 +2,19 @@
 
 Alterações relevantes do projeto. O formato segue, de forma adaptada, Keep a Changelog.
 
+## [0.1.0] — 2026-12-03 — MVP
+
+### Adicionado
+
+- MVP funcional com configuração de destino, início/pausa/retomada, estado na barra e resolução explícita de conflitos.
+- Manifesto de publicação, ícone PNG, documentação de uso e empacotamento local do VSIX.
+- Verificação de consistência entre versão do pacote/código e chaves de localização.
+
+### Segurança e distribuição
+
+- Avisos sobre páginas públicas, redes escolares com IP compartilhado/NAT, cooldown de 10 minutos e limites do serviço.
+- Pacote VSIX restrito aos arquivos de execução e documentação de distribuição.
+
 ## [0.0.6] — 2026-12-03
 
 ### Adicionado

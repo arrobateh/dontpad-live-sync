@@ -1,27 +1,34 @@
 # Dontpad Live Sync
 
-> Projeto em fase inicial de fundação. A extensão de VS Code ainda não oferece sincronização funcional: não há envio HTTP nem interface de produto operacional.
+**Version 0.1.0 — MVP** · Share the active VS Code document to a Dontpad page during a class, with conservative synchronization and privacy safeguards.
 
-Projeto open source proposto para compartilhar um documento do VS Code com uma página Dontpad. A Fase 0 demonstrou o protocolo observado em uma PoC controlada; isso não constitui API oficial, autorização do serviço nem garantia de operação.
+> This is an experimental, unofficial integration. It is not affiliated with or endorsed by Dontpad, and the service does not provide a documented public API for this integration.
 
-## Destino e provedores
+## Install locally
 
-O desenho seleciona o provider por preset (`dontpad` por padrão). A página padrão combina `https://dontpad.com/` com um `pagePath` local. A opção `dontpadLiveSync.targetBaseUrl` é configurável no desenho, ainda não implementada. O protocolo observado usa `api.dontpad.com` para leitura/publicação; não há API pública oficial documentada.
+Download or build the VSIX, then install it in VS Code:
 
-## Limites e segurança
+```sh
+code --install-extension dist/dontpad-live-sync-0.1.0.vsix
+```
 
-GO condicional para o MVP foi aprovado em 03/12/2026, sujeito às C1–C6 da [ADR-0001](docs/adr/0001-dontpad-integration.md). A PoC observou HTTP 429 ao testar página distinta. Não há suporte demonstrado a múltiplas páginas ou garantia de escala. Páginas são acessíveis e editáveis por quem conhece a URL, sem histórico/recuperação. Não use para segredos, dados pessoais ou conteúdo confidencial. O projeto não contorna rate limits nem CAPTCHA.
+Restart or reload VS Code if prompted.
 
-## Documentação
+## Quick start
 
-- [Arquitetura](docs/ARCHITECTURE.md)
-- [Roadmap](docs/ROADMAP.md)
-- [PRD](docs/PRD.md)
-- [ADR de integração](docs/adr/0001-dontpad-integration.md)
-- [ADR de seleção de destino](docs/adr/0002-target-endpoint-selection.md)
-- [README em português](README.pt-BR.md)
-- [Contribuição](CONTRIBUTING.md) · [Segurança](SECURITY.md)
+1. Open the document you intend to share, then run **Dontpad: Set target page** from the Command Palette. Select the base URL `https://dontpad.com/` (or the offered `www` alternative), then enter a page suffix such as `aularesidencia`. The resulting page URL is `https://dontpad.com/aularesidencia`.
+2. Run **Dontpad: Start Broadcasting** (Start Sync) from the Command Palette and review/accept the first-publication warning. The extension bootstraps the remote page before syncing and asks for confirmation if starting would overwrite existing remote content.
 
-## Licença
+The status bar shows the current sync state; select it for status actions. Use **Dontpad: Pause** and **Dontpad: Resume** to pause and resume. If the remote page changes while you are syncing, the extension preserves the conflict and offers a one-click **Overwrite** action; choose it only when you intend to replace the remote content. You can also use **Dontpad: Stop Broadcasting** to stop.
 
-[MIT](LICENSE). A licença do projeto não representa endosso ou autorização do Dontpad.
+## Important privacy and service limits
+
+- Dontpad pages are public to anyone who knows the URL and can be edited by them. The service does not provide a page history for recovery. Treat the URL as non-secret, not as access control.
+- Do not share secrets, credentials, personal information, student records, or other confidential data. Secret detection is an additional safeguard, not a guarantee that sensitive content will be caught.
+- School networks often use shared IP addresses or NAT. Other users on the same public IP may contribute to service-side limits; changing a page can also trigger a 10-minute cooldown in the extension. A `429` response may prevent syncing until the service allows requests again.
+- The extension does not bypass CAPTCHA, HTTP `429`, rate limits, or other service restrictions. Stop and wait rather than retrying through another route.
+- This project is experimental, unofficial, and may stop working if the service changes.
+
+## License
+
+[MIT](LICENSE). The license does not imply Dontpad endorsement or authorization.

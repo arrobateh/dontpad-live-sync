@@ -11,7 +11,7 @@ import { systemClock } from '../../ports/clock';
 
 export const DEFAULT_HTTP_TIMEOUT_MS = 10000;
 export const MAX_HTTP_RESPONSE_BYTES = 262144;
-export const DONT_PAD_USER_AGENT = `dontpad-live-sync/${EXTENSION_VERSION} (+https://github.com/dontpad-live-sync)`;
+export const DONT_PAD_USER_AGENT = `dontpad-live-sync/${EXTENSION_VERSION} (+https://github.com/arrobateh/dontpad-live-sync)`;
 
 export interface HttpClientOptions {
   readonly fetchImpl?: typeof fetch;
