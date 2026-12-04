@@ -42,3 +42,21 @@ node --test poc/dontpad-client.test.ts
 | CA-013 — Acessibilidade | Testes/auditoria da interface verificam operação por teclado, leitor de tela, rótulos e estados não dependentes só de cor. |
 | CA-014 — Alteração de destino | Testes de comandos/configuração confirmam que uma sessão ativa não muda de destino sem nova confirmação. |
 | CA-015 — Publicação confirmada | Timeout com gravação remota é reconciliado por leitura; resposta inválida não marca sucesso nem altera `lastModified`. |
+
+## Comandos de validação (Node, Go e E2E local)
+
+| Camada | Comando | Observação |
+|---|---|---|
+| Formatação | `npm run format:check` | Verifica todo o repositório com Prettier |
+| Extensão (lint, typecheck, unit, build) | `npm run verify` | 100% offline com mocks |
+| PoC (Fase 0 — unitário) | `node --test poc/dontpad-client.test.ts` | Sem chamadas externas (não executar `poc/run-live-poc.ts`) |
+| Servidor Go | `cd server && go vet ./... && go test ./...` | Ou via container `golang:1.24-alpine` |
+| E2E local (servidor LivePad) | `npm run test:e2e` | Sobe container local em `127.0.0.1:18087`, testa HTML/CSP, claim-on-first-write, 403, atualização autenticada e SSE |
+
+## Roteiro manual de acessibilidade (WCAG 2.2 A/AA)
+
+1. **Somente teclado:** percorrer a página LivePad usando `Tab`, `Shift+Tab`, setas, `Enter`, `Espaço` e `Esc`; confirmar foco visível e não encoberto em todos os controles (`Linguagem`, `Tamanho da fonte`, `Pausar atualizações`, `Quebra de linha`, `Tema escuro`, `Copiar código`).
+2. **Contraste e temas:** validar tema escuro, tema claro e modo de alto contraste do sistema (`forced-colors: active`), conferindo numeração de linhas, botões pressionados (`aria-pressed="true"`), estado `Copiado!` e bordas dos controles.
+3. **Refluxo, espaçamento e zoom:** testar em largura de **320 CSS px**, **zoom de 200%** e aumento de espaçamento de texto; confirmar ausência de rolagem horizontal da página (rolagem horizontal restrita à área `.code-scroll` quando sem quebra de linha).
+4. **Pausa local e cópia:** clicar em **Pausar atualizações**, enviar nova versão do servidor e confirmar que o código exibido e o texto copiado permanecem congelados; ao retomar, confirmar exibição da versão mais recente com anúncio único.
+5. **Leitor de tela (NVDA / VoiceOver / Orca):** validar nomes, papéis e estados na página LivePad (região `role="group"`, `<select>` nativo de fonte, `<pre><code>` sem leitura da numeração, anúncios de cópia/pausa/reconexão em `#liveAnnouncer`) e no **VS Code real** o item da barra de status (`role="button"`, nome `"Abrir status do Dontpad Live Sync — <estado>"`).

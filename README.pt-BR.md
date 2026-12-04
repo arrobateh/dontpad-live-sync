@@ -32,3 +32,9 @@ A barra de status mostra o estado atual da sincronização; selecione-a para ace
 ## Licença
 
 [MIT](LICENSE). A licença não implica endosso ou autorização do Dontpad.
+
+## Provedores atuais (LivePad padrão e Dontpad opcional)
+
+- **Provedor padrão (`livepad`):** aponta para `https://pad.xuxaserver.live/` (ou outro servidor LivePad self-hosted compatível em HTTPS). Usa **claim-on-first-write** (token automático por página salvo no `SecretStorage` do VS Code), **TTL de 10 dias (`240h`)**, visualização somente leitura para alunos via SSE em tempo real, realce de sintaxe, pausa/retomada local de atualizações e CSP estrita com nonce.
+- **Provedor opcional (`dontpad`):** `https://dontpad.com/` continua disponível como opção no comando `Dontpad: Configurar página`, preservando os limites conservadores de página única (intervalo padrão de 10 s, piso de 5,5 s, cooldown de 10 min e zero bypass de CAPTCHA).
+- **Acessibilidade:** segue referências da WCAG 2.2 (níveis A e AA) com contraste validado nos dois temas, `<select>` nativo para tamanho da fonte, `<pre><code>` semântico, anúncios discretos em região de status, suporte a `forced-colors` e papel `button` na barra de status do VS Code. A validação com leitor de tela real consta no roteiro manual em `docs/TEST_PLAN.md`.

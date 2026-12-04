@@ -106,6 +106,6 @@
   "Blocked by privacy guard": "Blocked by privacy guard",
   "Error": "Error",
   "Stopping": "Stopping",
-  "Dontpad live sync: {0}": "Dontpad live sync: {0}",
-  "Dontpad live sync state: {0}. Document contents and page secrets are not displayed.": "Dontpad live sync state: {0}. Document contents and page secrets are not displayed."
+  "Dontpad live sync state: {0}. Document contents and page secrets are not displayed.": "Dontpad live sync state: {0}. Document contents and page secrets are not displayed.",
+  "Open Dontpad Live Sync status — {0}": "Open Dontpad Live Sync status — {0}"
 }

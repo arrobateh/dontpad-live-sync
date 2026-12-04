@@ -32,3 +32,9 @@ The status bar shows the current sync state; select it for status actions. Use *
 ## License
 
 [MIT](LICENSE). The license does not imply Dontpad endorsement or authorization.
+
+## Current Provider Defaults (LivePad & Dontpad)
+
+- **Default provider (`livepad`):** points to `https://pad.xuxaserver.live/` (or any compatible self-hosted HTTPS LivePad server). Uses automatic **claim-on-first-write** per-page tokens stored in VS Code `SecretStorage`, **10-day TTL** (`240h`), read-only student view with real-time SSE, syntax highlighting, local pause/resume of live updates, and strict CSP with nonce.
+- **Optional provider (`dontpad`):** `https://dontpad.com/` remains available as an optional preset in `Dontpad: Configure Page`, keeping single-page conservative limits (10 s default interval, 5.5 s floor, 10-minute target-change cooldown, no CAPTCHA bypass).
+- **Accessibility:** targets WCAG 2.2 Level A/AA practices (high-contrast states/line numbers, native font-size `<select>`, semantic `<pre><code>`, polite status announcements, `forced-colors` support, and interactive `button` role on the VS Code status bar item). Screen reader validation in real VS Code/NVDA/VoiceOver remains part of the manual test plan in `docs/TEST_PLAN.md`.

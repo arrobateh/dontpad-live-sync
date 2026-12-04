@@ -404,8 +404,8 @@ describe('Presentation VS Code', () => {
     const states = ['IDLE', 'SYNCING', 'SYNCED', 'CONFLICT', 'RATE_LIMITED', 'BLOCKED'] as const;
     for (const state of states) {
       controller.update(state);
-      expect(item.accessibilityInformation.role).toBe('status');
-      expect(item.accessibilityInformation.label).toContain('Dontpad live sync');
+      expect(item.accessibilityInformation.role).toBe('button');
+      expect(item.accessibilityInformation.label).toContain('Open Dontpad Live Sync status —');
       expect(item.text).toContain('$(');
       expect(item.tooltip).not.toContain('document contents');
     }
