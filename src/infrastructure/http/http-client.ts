@@ -1,10 +1,17 @@
-import { NetworkError, TimeoutError, UnauthorizedEndpointError } from '../../domain/errors';
+import {
+  DontpadLiveSyncError,
+  NetworkError,
+  PayloadLimitError,
+  TimeoutError,
+  UnauthorizedEndpointError,
+} from '../../domain/errors';
+import { EXTENSION_VERSION } from '../../domain/version';
 import type { Clock } from '../../ports/clock';
 import { systemClock } from '../../ports/clock';
 
 export const DEFAULT_HTTP_TIMEOUT_MS = 10000;
-export const DONT_PAD_USER_AGENT =
-  'dontpad-live-sync/0.0.4 (+https://github.com/dontpad-live-sync)';
+export const MAX_HTTP_RESPONSE_BYTES = 262144;
+export const DONT_PAD_USER_AGENT = `dontpad-live-sync/${EXTENSION_VERSION} (+https://github.com/dontpad-live-sync)`;
 
 export interface HttpClientOptions {
   readonly fetchImpl?: typeof fetch;
@@ -15,6 +22,12 @@ export interface HttpClientOptions {
 export interface HttpRequestOptions {
   readonly signal?: AbortSignal;
   readonly timeoutMs?: number;
+}
+
+export interface HttpTextResponse {
+  readonly status: number;
+  readonly headers: Headers;
+  readonly text: string;
 }
 
 /** Wrapper HTTP pequeno, com timeout cancelável e redirecionamentos sempre bloqueados. */
@@ -34,7 +47,11 @@ export class HttpClient {
   }
 
   get(url: string, options: HttpRequestOptions = {}): Promise<Response> {
-    return this.request(url, { method: 'GET' }, options);
+    return this.request(url, { method: 'GET' }, options, (response) => response);
+  }
+
+  getText(url: string, options: HttpRequestOptions = {}): Promise<HttpTextResponse> {
+    return this.request(url, { method: 'GET' }, options, responseToText);
   }
 
   post(
@@ -42,14 +59,23 @@ export class HttpClient {
     init: Omit<RequestInit, 'method' | 'signal' | 'redirect'>,
     options: HttpRequestOptions = {},
   ): Promise<Response> {
-    return this.request(url, { ...init, method: 'POST' }, options);
+    return this.request(url, { ...init, method: 'POST' }, options, (response) => response);
   }
 
-  private async request(
+  postText(
+    url: string,
+    init: Omit<RequestInit, 'method' | 'signal' | 'redirect'>,
+    options: HttpRequestOptions = {},
+  ): Promise<HttpTextResponse> {
+    return this.request(url, { ...init, method: 'POST' }, options, responseToText);
+  }
+
+  private async request<T>(
     url: string,
     init: RequestInit,
     options: HttpRequestOptions,
-  ): Promise<Response> {
+    consumeResponse: (response: Response) => Promise<T> | T,
+  ): Promise<T> {
     if (options.signal?.aborted) throw createAbortError();
 
     const controller = new AbortController();
@@ -77,23 +103,33 @@ export class HttpClient {
     try {
       const headers = new Headers(init.headers);
       headers.set('User-Agent', DONT_PAD_USER_AGENT);
-      const response = await Promise.race([
-        this.fetchImpl(url, {
-          ...init,
-          headers,
-          redirect: 'error',
-          signal: controller.signal,
-        }),
-        abortPromise,
-      ]);
-      if (response.status >= 300 && response.status < 400) {
-        throw new UnauthorizedEndpointError('Redirecionamentos HTTP não são permitidos.');
+      let fetchPromise: Promise<Response>;
+      try {
+        fetchPromise = Promise.resolve(
+          this.fetchImpl(url, {
+            ...init,
+            headers,
+            redirect: 'error',
+            signal: controller.signal,
+          }),
+        );
+      } catch (error) {
+        fetchPromise = Promise.reject(error);
       }
-      return response;
+      // O abort pode vencer a corrida enquanto o fetch continua pendente e rejeita depois.
+      void fetchPromise.catch(() => undefined);
+      const responsePromise = fetchPromise.then(async (response) => {
+        if (response.status >= 300 && response.status < 400) {
+          throw new UnauthorizedEndpointError('Redirecionamentos HTTP não são permitidos.');
+        }
+        return consumeResponse(response);
+      });
+      return await Promise.race([responsePromise, abortPromise]);
     } catch (error) {
       if (options.signal?.aborted) throw createAbortError();
       if (timedOut)
         throw new TimeoutError('A requisição excedeu o tempo limite.', { cause: error });
+      if (error instanceof DontpadLiveSyncError) throw error;
       if (error instanceof UnauthorizedEndpointError || error instanceof TimeoutError) throw error;
       if (isAbortError(error)) throw createAbortError();
       if (isRedirectError(error)) {
@@ -111,6 +147,41 @@ export class HttpClient {
   }
 }
 
+async function responseToText(response: Response): Promise<HttpTextResponse> {
+  const text = await readBoundedText(response, MAX_HTTP_RESPONSE_BYTES);
+  return { status: response.status, headers: response.headers, text };
+}
+
+async function readBoundedText(response: Response, maxBytes: number): Promise<string> {
+  if (!response.body) {
+    const text = await response.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) {
+      throw new PayloadLimitError('A resposta HTTP excede o limite permitido.', maxBytes);
+    }
+    return text;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let totalBytes = 0;
+  let text = '';
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        void reader.cancel().catch(() => undefined);
+        throw new PayloadLimitError('A resposta HTTP excede o limite permitido.', maxBytes);
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    return text + decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
+}
+
 function createAbortError(): Error {
   return new DOMException('A operação foi cancelada.', 'AbortError');
 }
@@ -120,10 +191,21 @@ function isAbortError(error: unknown): boolean {
 }
 
 function isRedirectError(error: unknown): boolean {
-  if (!(error instanceof Error)) return false;
-  if (/redirect/i.test(error.message)) return true;
-  const cause = error.cause;
-  return typeof cause === 'object' && cause !== null && 'code' in cause
-    ? /redirect/i.test(String((cause as { code: unknown }).code))
-    : false;
+  const visited = new WeakSet<object>();
+  let current: unknown = error;
+  while (typeof current === 'object' && current !== null && !visited.has(current)) {
+    visited.add(current);
+    if (current instanceof Error && /redirect/i.test(current.message)) return true;
+    if (
+      'message' in current &&
+      /redirect/i.test(String((current as { message: unknown }).message))
+    ) {
+      return true;
+    }
+    if ('code' in current && /redirect/i.test(String((current as { code: unknown }).code))) {
+      return true;
+    }
+    current = 'cause' in current ? (current as { cause: unknown }).cause : undefined;
+  }
+  return false;
 }

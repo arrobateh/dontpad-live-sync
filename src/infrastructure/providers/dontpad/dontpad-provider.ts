@@ -24,6 +24,7 @@ import type {
 } from '../../../domain/types/sync';
 import type { PublishingProvider } from '../../../ports/publishing-provider';
 import { HttpClient } from '../../http/http-client';
+import type { HttpTextResponse } from '../../http/http-client';
 
 export const DONTPAD_API_BASE_URL = 'https://api.dontpad.com';
 export const DONTPAD_MAX_PAYLOAD_BYTES = 65536;
@@ -70,16 +71,18 @@ export class DontpadProvider implements PublishingProvider {
   }
 
   async read(target: ValidatedTarget, options: ReadOptions = {}): Promise<ReadResult> {
+    const validatedTarget = validateRequestTarget(target);
     const startedAt = this.httpClient.now();
     const lastModified = options.lastModified ?? 0;
+    assertLastModified(lastModified);
     const query = new URLSearchParams({ lastModified: String(lastModified) });
-    const url = `${DONTPAD_API_BASE_URL}/${target.pagePath}.body.json?${query.toString()}`;
-    const response = await this.httpClient.get(url, { signal: options.signal });
-    await this.assertReadStatus(response);
+    const url = `${DONTPAD_API_BASE_URL}/${validatedTarget.pagePath}.body.json?${query.toString()}`;
+    const response = await this.httpClient.getText(url, { signal: options.signal });
+    this.assertReadStatus(response);
 
     let data: unknown;
     try {
-      data = await response.json();
+      data = JSON.parse(response.text);
     } catch (error) {
       throw new DontpadLiveSyncError(
         'O endpoint Dontpad retornou JSON inválido.',
@@ -109,6 +112,8 @@ export class DontpadProvider implements PublishingProvider {
     content: string,
     options: PublishOptions,
   ): Promise<PublishResult> {
+    const validatedTarget = validateRequestTarget(target);
+    assertLastModified(options.lastModified);
     const params = new URLSearchParams({
       text: content,
       lastModified: String(options.lastModified),
@@ -129,8 +134,8 @@ export class DontpadProvider implements PublishingProvider {
     }
 
     const startedAt = this.httpClient.now();
-    const response = await this.httpClient.post(
-      `${DONTPAD_API_BASE_URL}/${target.pagePath}`,
+    const response = await this.httpClient.postText(
+      `${DONTPAD_API_BASE_URL}/${validatedTarget.pagePath}`,
       {
         headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
         body: params,
@@ -139,19 +144,9 @@ export class DontpadProvider implements PublishingProvider {
     );
 
     if (response.status === 200) {
-      let lastModified: unknown;
-      try {
-        lastModified = await response.json();
-      } catch (error) {
-        throw new DontpadLiveSyncError(
-          'O endpoint Dontpad retornou um timestamp inválido.',
-          'invalid_response',
-          {
-            cause: error,
-          },
-        );
-      }
-      if (typeof lastModified !== 'number' || !Number.isFinite(lastModified)) {
+      const trimmedTimestamp = response.text.trim();
+      const lastModified = Number(trimmedTimestamp);
+      if (!/^\d+$/.test(trimmedTimestamp) || !Number.isSafeInteger(lastModified)) {
         throw new DontpadLiveSyncError(
           'O endpoint Dontpad retornou um timestamp inválido.',
           'invalid_response',
@@ -167,11 +162,10 @@ export class DontpadProvider implements PublishingProvider {
 
     if (response.status === 429) throw createRateLimitedError(response, this.httpClient.now());
     if (response.status === 400) {
-      const responseBody = await safeText(response);
-      if (responseBody.includes('update-timestamp-mismatch')) {
+      if (response.text.includes('update-timestamp-mismatch')) {
         throw new ConflictError('O conteúdo remoto mudou desde a última leitura.');
       }
-      if (responseBody.includes('nesting-limit-reached')) {
+      if (response.text.includes('nesting-limit-reached')) {
         throw new InvalidTargetError('O destino Dontpad excede o limite de aninhamento.');
       }
     }
@@ -192,7 +186,12 @@ export class DontpadProvider implements PublishingProvider {
     expectedContent: string,
     options: VerifyOptions = {},
   ): Promise<VerifyResult> {
-    const readResult = await this.read(target, { lastModified: 0, signal: options.signal });
+    const validatedTarget = validateRequestTarget(target);
+    assertLastModified(0);
+    const readResult = await this.read(validatedTarget, {
+      lastModified: 0,
+      signal: options.signal,
+    });
     const normalizedExpected = normalizeLineEndings(expectedContent);
     const normalizedActual = normalizeLineEndings(readResult.body);
     const expectedSha256 = sha256(normalizedExpected);
@@ -207,17 +206,18 @@ export class DontpadProvider implements PublishingProvider {
     };
   }
 
-  private async assertReadStatus(response: Response): Promise<void> {
-    if (response.status >= 200 && response.status < 300) return;
-    if (response.status === 429) throw createRateLimitedError(response, this.httpClient.now());
-    if (response.status === 401 || response.status === 403) {
+  private assertReadStatus(response: HttpTextResponse): void {
+    const { status } = response;
+    if (status >= 200 && status < 300) return;
+    if (status === 429) throw createRateLimitedError(response, this.httpClient.now());
+    if (status === 401 || status === 403) {
       throw new UnauthorizedEndpointError('O endpoint Dontpad recusou a leitura.');
     }
-    if (response.status >= 500 && response.status <= 599) {
-      throw new DontpadHttpStatusError(response.status);
+    if (status >= 500 && status <= 599) {
+      throw new DontpadHttpStatusError(status);
     }
     throw new DontpadLiveSyncError(
-      `Resposta HTTP inesperada do endpoint Dontpad (${response.status}).`,
+      `Resposta HTTP inesperada do endpoint Dontpad (${status}).`,
       'unexpected_http_response',
     );
   }
@@ -234,7 +234,8 @@ function isReadPayload(value: unknown): value is {
     typeof payload.changed === 'boolean' &&
     (typeof payload.body === 'string' || payload.body === null) &&
     typeof payload.lastModified === 'number' &&
-    Number.isFinite(payload.lastModified)
+    Number.isFinite(payload.lastModified) &&
+    payload.lastModified >= 0
   );
 }
 
@@ -250,7 +251,10 @@ function sha256(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
 }
 
-function createRateLimitedError(response: Response, now: number): RateLimitedError {
+function createRateLimitedError(
+  response: Pick<HttpTextResponse, 'headers'>,
+  now: number,
+): RateLimitedError {
   return new RateLimitedError(
     'O endpoint Dontpad limitou temporariamente as requisições.',
     parseRetryAfter(response.headers.get('Retry-After'), now),
@@ -259,16 +263,36 @@ function createRateLimitedError(response: Response, now: number): RateLimitedErr
 
 function parseRetryAfter(value: string | null, now: number): number | null {
   if (value === null || value.trim() === '') return null;
-  const seconds = Number(value);
-  if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
-  const date = Date.parse(value);
-  return Number.isFinite(date) ? Math.max(0, date - now) : null;
+  const trimmed = value.trim();
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const milliseconds = Number(trimmed) * 1000;
+    return Number.isFinite(milliseconds) ? Math.max(0, milliseconds) : null;
+  }
+  const date = Date.parse(trimmed);
+  if (!Number.isFinite(date)) return null;
+  const milliseconds = date - now;
+  return Number.isFinite(milliseconds) ? Math.max(0, milliseconds) : null;
 }
 
-async function safeText(response: Response): Promise<string> {
-  try {
-    return await response.text();
-  } catch {
-    return '';
+function validateRequestTarget(target: ValidatedTarget): ValidatedTarget {
+  if (!target || typeof target !== 'object' || target.providerId !== 'dontpad') {
+    throw new InvalidTargetError('O destino não pertence ao provedor Dontpad.');
+  }
+  if (typeof target.pagePath !== 'string' || target.pagePath.trim() === '') {
+    throw new InvalidTargetError('O caminho da página não pode ser vazio.');
+  }
+  if (typeof target.baseUrl !== 'string') {
+    throw new InvalidTargetError('A URL base do destino é inválida.');
+  }
+  return composeAndValidateTarget(
+    { baseUrl: target.baseUrl, pagePath: target.pagePath },
+    DONTPAD_ALLOWED_BASE_URLS,
+    'dontpad',
+  );
+}
+
+function assertLastModified(value: number): void {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new InvalidTargetError('O timestamp lastModified deve ser finito e não negativo.');
   }
 }

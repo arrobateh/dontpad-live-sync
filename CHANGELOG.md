@@ -2,6 +2,14 @@
 
 Alterações relevantes do projeto. O formato segue, de forma adaptada, Keep a Changelog.
 
+## [0.0.5] — 2026-12-03
+
+### Adicionado
+
+- Interface VS Code com comandos, barra de status acessível, notificações, configuração local do destino e internacionalização EN/PT-BR.
+- Listener do documento fixado e composição completa com encerramento/dispose de recursos.
+- Testes unitários da camada Presentation sem chamadas HTTP reais.
+
 ## [0.0.4] — 2026-12-03
 
 ### Adicionado

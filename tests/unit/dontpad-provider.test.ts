@@ -12,6 +12,7 @@ import {
   DontpadProvider,
 } from '../../src/infrastructure/providers/dontpad/dontpad-provider';
 import { HttpClient } from '../../src/infrastructure/http/http-client';
+import type { ValidatedTarget } from '../../src/domain/types/target';
 import { MockDontpadFetch } from '../fixtures/mock-dontpad-fetch';
 
 const PATH = 'turma/aula-01';
@@ -71,6 +72,26 @@ describe('DontpadProvider', () => {
         invalidShape.validateTarget({ baseUrl: 'https://dontpad.com/', pagePath: 'x' }),
       ),
     ).rejects.toThrow(/formato inválido/);
+  });
+
+  it('revalida providerId, pagePath e lastModified em read, publish e verify', async () => {
+    const { mock, provider, target } = fixture();
+    const wrongProvider = { ...target, providerId: 'other' } as ValidatedTarget;
+    const emptyPath = { ...target, pagePath: '  ' } as ValidatedTarget;
+
+    await expect(provider.read(wrongProvider)).rejects.toBeInstanceOf(InvalidTargetError);
+    await expect(provider.read(emptyPath)).rejects.toBeInstanceOf(InvalidTargetError);
+    await expect(
+      provider.read(target, { lastModified: Number.POSITIVE_INFINITY }),
+    ).rejects.toBeInstanceOf(InvalidTargetError);
+    await expect(
+      provider.publish(target, 'x', { lastModified: -1, force: false }),
+    ).rejects.toBeInstanceOf(InvalidTargetError);
+    await expect(
+      provider.publish(wrongProvider, 'x', { lastModified: 0, force: false }),
+    ).rejects.toBeInstanceOf(InvalidTargetError);
+    await expect(provider.verify(emptyPath, 'x')).rejects.toBeInstanceOf(InvalidTargetError);
+    expect(mock.calls).toHaveLength(0);
   });
 
   it('classifica status GET 429, 401/403, 5xx e outros não-2xx', async () => {
@@ -160,6 +181,14 @@ describe('DontpadProvider', () => {
       statusCode: 503,
     });
 
+    mock.enqueueResponse('POST', 400, { error: 'unknown-client-error' });
+    await expect(
+      provider.publish(target, 'x', { lastModified: 0, force: false }),
+    ).rejects.toMatchObject({
+      name: 'DontpadLiveSyncError',
+      code: 'unexpected_http_response',
+    });
+
     mock.enqueueResponse('POST', 418, { error: 'unexpected' });
     await expect(
       provider.publish(target, 'x', { lastModified: 0, force: false }),
@@ -167,14 +196,37 @@ describe('DontpadProvider', () => {
     expectAllUrlsAreFixedApi(mock.calls);
   });
 
-  it('rejeita timestamp de sucesso inválido', async () => {
-    const provider = new DontpadProvider({
-      httpClient: new HttpClient({ fetchImpl: async () => Response.json('not-a-number') }),
-    });
-    const target = provider.validateTarget({ baseUrl: 'https://dontpad.com/', pagePath: 'x' });
-    await expect(provider.publish(target, 'x', { lastModified: 0, force: false })).rejects.toThrow(
-      /timestamp inválido/,
+  it('rejeita timestamp vazio, HTML de captive portal e números inválidos em HTTP 200', async () => {
+    for (const body of ['', '<html>login required</html>', '1.5', '9007199254740992']) {
+      const provider = new DontpadProvider({
+        httpClient: new HttpClient({ fetchImpl: async () => new Response(body, { status: 200 }) }),
+      });
+      const target = provider.validateTarget({ baseUrl: 'https://dontpad.com/', pagePath: 'x' });
+      await expect(
+        provider.publish(target, 'x', { lastModified: 0, force: false }),
+      ).rejects.toMatchObject({
+        name: 'DontpadLiveSyncError',
+        code: 'invalid_response',
+      });
+    }
+  });
+
+  it('parseia Retry-After HTTP-date e nunca retorna NaN', async () => {
+    const { mock, provider, target } = fixture();
+    mock.enqueueResponse(
+      'POST',
+      429,
+      { error: 'limited' },
+      { 'Retry-After': 'Wed, 01 Jan 2099 00:00:00 GMT' },
     );
+    await expect(
+      provider.publish(target, 'x', { lastModified: 0, force: false }),
+    ).rejects.toMatchObject({ retryAfterMs: expect.any(Number) });
+
+    mock.enqueueResponse('POST', 429, { error: 'limited' }, { 'Retry-After': '1e999' });
+    await expect(
+      provider.publish(target, 'x', { lastModified: 0, force: false }),
+    ).rejects.toMatchObject({ retryAfterMs: null });
   });
 
   it('verify faz read completo desde lastModified 0 e compara conteúdo normalizado + SHA-256', async () => {

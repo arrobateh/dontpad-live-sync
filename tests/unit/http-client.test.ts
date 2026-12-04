@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { NetworkError, TimeoutError, UnauthorizedEndpointError } from '../../src/domain/errors';
-import { HttpClient, DONT_PAD_USER_AGENT } from '../../src/infrastructure/http/http-client';
+import {
+  NetworkError,
+  PayloadLimitError,
+  TimeoutError,
+  UnauthorizedEndpointError,
+} from '../../src/domain/errors';
+import {
+  HttpClient,
+  DONT_PAD_USER_AGENT,
+  MAX_HTTP_RESPONSE_BYTES,
+} from '../../src/infrastructure/http/http-client';
 import type { Clock, TimerHandle } from '../../src/ports/clock';
 
 class FakeClock implements Clock {
@@ -75,6 +84,15 @@ describe('HttpClient', () => {
     await expect(client.get(endpoint)).rejects.toBeInstanceOf(UnauthorizedEndpointError);
   });
 
+  it('classifica redirect indicado apenas em error.cause', async () => {
+    const client = new HttpClient({
+      fetchImpl: async () => {
+        throw new TypeError('fetch failed', { cause: { code: 'ERR_REDIRECT' } });
+      },
+    });
+    await expect(client.get(endpoint)).rejects.toBeInstanceOf(UnauthorizedEndpointError);
+  });
+
   it('classifica falha de rede', async () => {
     const client = new HttpClient({
       fetchImpl: async () => Promise.reject(new TypeError('offline')),
@@ -104,6 +122,66 @@ describe('HttpClient', () => {
     clock.advance(100);
     await expect(pending).rejects.toBeInstanceOf(TimeoutError);
     expect(fetchAborted).toBe(true);
+  });
+
+  it('absorve rejeição tardia do fetch depois do timeout sem unhandledRejection', async () => {
+    const clock = new FakeClock();
+    let rejectFetch!: (error: Error) => void;
+    const client = new HttpClient({
+      clock,
+      timeoutMs: 10,
+      fetchImpl: () =>
+        new Promise<Response>((_resolve, reject) => {
+          rejectFetch = reject;
+        }),
+    });
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', onUnhandled);
+    try {
+      const pending = client.get(endpoint);
+      clock.advance(10);
+      await expect(pending).rejects.toBeInstanceOf(TimeoutError);
+      rejectFetch(new TypeError('late network failure'));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('mantém o timeout ativo durante a leitura do corpo', async () => {
+    const clock = new FakeClock();
+    let bodyStarted!: () => void;
+    let failBody!: (error: Error) => void;
+    const reading = new Promise<void>((resolve) => (bodyStarted = resolve));
+    const client = new HttpClient({
+      clock,
+      timeoutMs: 25,
+      fetchImpl: async () =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            pull(controller) {
+              failBody = (error) => controller.error(error);
+              bodyStarted();
+              return new Promise<void>(() => undefined);
+            },
+          }),
+        ),
+    });
+    const pending = client.getText(endpoint);
+    await reading;
+    clock.advance(25);
+    await expect(pending).rejects.toBeInstanceOf(TimeoutError);
+    failBody(new Error('body stopped'));
+  });
+
+  it('bloqueia respostas maiores que 256 KiB', async () => {
+    const client = new HttpClient({
+      fetchImpl: async () => new Response('x'.repeat(MAX_HTTP_RESPONSE_BYTES + 1)),
+    });
+    await expect(client.getText(endpoint)).rejects.toBeInstanceOf(PayloadLimitError);
   });
 
   it('propaga abort externo como AbortError, sem convertê-lo em timeout', async () => {

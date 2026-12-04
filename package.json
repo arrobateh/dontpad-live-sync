@@ -2,8 +2,9 @@
   "name": "dontpad-live-sync",
   "displayName": "%extension.displayName%",
   "description": "%extension.description%",
-  "version": "0.0.4",
+  "version": "0.0.5",
   "license": "MIT",
+  "l10n": "./l10n",
   "main": "./dist/extension.js",
   "engines": {
     "vscode": "^1.90.0"
@@ -86,12 +87,6 @@
           ],
           "default": "https://dontpad.com/",
           "description": "%configuration.targetBaseUrl.description%"
-        },
-        "dontpadLiveSync.targetPath": {
-          "type": "string",
-          "default": "",
-          "scope": "machine",
-          "description": "%configuration.targetPath.description%"
         },
         "dontpadLiveSync.syncIntervalMs": {
           "type": "number",
