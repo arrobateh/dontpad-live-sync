@@ -307,6 +307,9 @@ func TestPageHTMLHasCSPAndRoot(t *testing.T) {
 	if response.StatusCode != http.StatusOK || !strings.Contains(body, `id="codeLines"`) || !strings.Contains(body, "textContent") {
 		t.Fatal("pad route should serve the read-only HTML page")
 	}
+	if !strings.Contains(body, "copyWithTextarea") || !strings.Contains(body, "copy-buffer") {
+		t.Fatal("pad HTML should include the CSP-safe clipboard copy fallback")
+	}
 	policy := response.Header.Get("Content-Security-Policy")
 	if policy == "" || response.Header.Get("X-Content-Type-Options") != "nosniff" || response.Header.Get("X-Frame-Options") != "DENY" || response.Header.Get("Referrer-Policy") != "no-referrer" {
 		t.Fatalf("security headers missing: %#v", response.Header)

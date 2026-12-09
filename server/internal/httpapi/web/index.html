@@ -283,6 +283,17 @@
         clip: rect(0, 0, 0, 0);
         white-space: nowrap;
       }
+      .copy-buffer {
+        position: fixed;
+        top: 0;
+        left: -9999px;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        border: 0;
+        opacity: 0;
+        pointer-events: none;
+      }
       .status {
         display: inline-flex;
         align-items: center;
@@ -1492,6 +1503,46 @@
           }
         });
 
+        function copyWithTextarea(text) {
+          const textarea = document.createElement('textarea');
+          textarea.className = 'copy-buffer';
+          textarea.setAttribute('readonly', '');
+          textarea.setAttribute('aria-hidden', 'true');
+          textarea.tabIndex = -1;
+          textarea.value = text;
+          document.body.appendChild(textarea);
+          try {
+            textarea.focus({ preventScroll: true });
+            textarea.select();
+            textarea.setSelectionRange(0, text.length);
+            return Boolean(document.execCommand('copy'));
+          } catch (_) {
+            return false;
+          } finally {
+            textarea.remove();
+            if (typeof copyBtn.focus === 'function') {
+              copyBtn.focus({ preventScroll: true });
+            }
+          }
+        }
+
+        async function copyText(text) {
+          const value = String(text ?? '');
+          if (
+            navigator.clipboard &&
+            typeof navigator.clipboard.writeText === 'function' &&
+            window.isSecureContext
+          ) {
+            try {
+              await navigator.clipboard.writeText(value);
+              return true;
+            } catch (_) {
+              // Fallback below when Clipboard API is blocked or unavailable
+            }
+          }
+          return copyWithTextarea(value);
+        }
+
         copyBtn.addEventListener('click', async () => {
           if (fuseTimer !== null) {
             window.clearTimeout(fuseTimer);
@@ -1499,12 +1550,12 @@
           }
           copyBtn.dataset.fusing = 'false';
           void copyBtn.offsetWidth;
-          try {
-            await navigator.clipboard.writeText(content);
+          const copied = await copyText(content);
+          if (copied) {
             copyLabel.textContent = '✓ Copiado!';
             copyBtn.dataset.fusing = 'true';
             announce('Código copiado para a área de transferência.');
-          } catch (_) {
+          } else {
             copyLabel.textContent = 'Falha ao copiar';
             copyBtn.dataset.fusing = 'false';
             announce('Não foi possível copiar o código.');
