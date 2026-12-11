@@ -47,6 +47,7 @@ async function preparePython(files) {
       enableRunUntilComplete: false,
       stdin: () => null,
     });
+    runtime.setStdin({ stdin: readInput });
     runtime.setStdout({ write: captureStream(stdoutDecoder) });
     runtime.setStderr({ write: captureStream(stderrDecoder) });
     flushPython = runtime.runPython(
@@ -82,6 +83,24 @@ function captureStream(decoder) {
     if (limit > 0) appendOutput(decoder.decode(bytes.subarray(0, limit), { stream: true }));
     return bytes.length;
   };
+}
+
+function readInput() {
+  if (!self.crossOriginIsolated || typeof SharedArrayBuffer !== 'function') {
+    appendOutput('\nA entrada interativa requer HTTPS e isolamento de origem no navegador.\n');
+    return null;
+  }
+
+  // The first word is zero while waiting, then contains the UTF-8 byte count plus one.
+  const offset = Int32Array.BYTES_PER_ELEMENT;
+  const buffer = new SharedArrayBuffer(offset + 16384);
+  const state = new Int32Array(buffer, 0, 1);
+  send({ type: 'input', buffer, output });
+  Atomics.wait(state, 0, 0);
+  const length = Atomics.load(state, 0) - 1;
+  if (output && !output.endsWith('\n')) appendOutput('\n');
+  const bytes = new Uint8Array(buffer, offset, length).slice();
+  return new TextDecoder().decode(bytes) + '\n';
 }
 
 function runPython(code) {

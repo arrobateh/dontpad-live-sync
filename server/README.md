@@ -56,10 +56,10 @@ O servidor não habilita CORS para clientes externos, não fornece uma API de ad
 
 ### Executar exemplos no navegador
 
-Em pads Python ou SQL, o botão **Executar** usa a linguagem enviada pelo VS Code. A saída mostra mensagens, erros e tabelas de consulta. O botão **Parar** encerra a execução, que também tem um limite de cinco segundos após o carregamento do ambiente.
+Em pads Python ou SQL, o botão **Executar** usa a linguagem enviada pelo VS Code e abre um modal centralizado (inicialmente fechado) com a execução, a saída, tabelas de consulta, mensagens de erro e os botões **Parar**, **Executar novamente** e **Fechar**. O botão **Parar** encerra a execução, que também tem um limite de cinco segundos de processamento após o carregamento. A espera por respostas do usuário não consome esse tempo. Fechar o modal (pelo botão **Fechar**, pela tecla `Esc` ou clicando fora) enquanto uma execução está em andamento ou aguardando resposta interrompe imediatamente a execução e encerra o worker com segurança.
 
-- Python usa Pyodide com a biblioteca padrão incluída e inicia um ambiente novo por execução. Pacotes externos e entrada interativa ficam fora desse modo.
-- SQL usa SQLite em memória. O banco fica disponível entre execuções na mesma aba. Fechar ou recarregar a aba, interromper uma consulta em andamento ou atingir o limite de tempo reinicia o banco.
+- Python usa Pyodide com a biblioteca padrão incluída e inicia um ambiente novo por execução. Quando `input()` pede uma resposta, o modal exibe um campo dedicado dentro da área de saída. Para esse recurso, use HTTPS ou `localhost` e preserve os cabeçalhos `Cross-Origin-Opener-Policy` e `Cross-Origin-Embedder-Policy` no proxy. Pacotes externos ficam fora desse modo.
+- SQL usa SQLite em memória. O banco fica disponível entre execuções na mesma aba (inclusive ao fechar e reabrir o modal após uma execução concluída). Fechar ou recarregar a aba, fechar o modal ou clicar em **Parar** com uma consulta em andamento ou atingir o limite de tempo reinicia o banco.
 - As dependências são carregadas no primeiro uso de cada linguagem. Todo o processamento acontece no navegador, em um worker sem acesso à rede.
 
 O Dockerfile prepara os arquivos automaticamente. Para testar com `go run` fora do Docker, no diretório `server/`:

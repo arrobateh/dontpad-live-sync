@@ -546,35 +546,267 @@
         display: none;
       }
 
-      .execution {
-        margin-block-start: 0.75rem;
-        min-height: auto;
-        padding: 1rem;
+      body.modal-open {
+        overflow: hidden;
       }
 
-      .execution h2 {
+      .execution-modal {
+        width: min(calc(100vw - 1.5rem), 52rem);
+        max-width: calc(100vw - 1.5rem);
+        max-height: min(calc(100vh - 1.5rem), 46rem);
+        max-height: min(calc(100dvh - 1.5rem), 46rem);
+        margin: auto;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: 0.9rem;
+        background: var(--surface);
+        color: var(--text);
+        box-shadow: 0 24px 64px rgba(2, 6, 23, 0.48);
+        overflow: hidden;
+      }
+
+      .execution-modal[open] {
+        display: flex;
+        flex-direction: column;
+      }
+
+      .execution-modal::backdrop {
+        background: rgba(2, 6, 23, 0.72);
+        backdrop-filter: blur(4px);
+      }
+
+      :root[data-theme='light'] .execution-modal::backdrop {
+        background: rgba(15, 23, 42, 0.52);
+      }
+
+      .execution-modal-card {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        min-height: 0;
+        max-height: inherit;
+      }
+
+      .execution-modal-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.85rem 1rem;
+        border-bottom: 1px solid var(--border);
+        background: var(--raised);
+        flex: 0 0 auto;
+      }
+
+      .execution-heading {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        min-width: 0;
+      }
+
+      .execution-modal h2 {
         margin: 0;
         font-size: 1rem;
+        font-weight: 650;
+      }
+
+      .execution-lang {
+        display: inline-flex;
+        align-items: center;
+        padding: 0.15rem 0.55rem;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--accent);
+        font:
+          600 0.75rem/1.3 ui-monospace,
+          SFMono-Regular,
+          Consolas,
+          monospace;
+      }
+
+      .execution-modal-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 0.55rem 0.75rem;
+        padding: 0.7rem 1rem;
+        border-bottom: 1px solid var(--border);
+        background: color-mix(in srgb, var(--raised) 50%, var(--surface));
+        flex: 0 0 auto;
+      }
+
+      .execution-status {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.88rem;
+        flex: 1 1 12rem;
+        min-width: 0;
+      }
+
+      .execution-actions {
+        display: inline-flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+      }
+
+      .execution-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 0.35rem;
+        min-height: 2.25rem;
+        padding: 0.4rem 0.85rem;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--text);
+        font:
+          600 0.82rem/1.2 system-ui,
+          sans-serif;
+        cursor: pointer;
+        white-space: nowrap;
+        transition:
+          color 160ms ease,
+          border-color 160ms ease,
+          background-color 160ms ease;
+      }
+
+      .execution-btn:hover:not(:disabled):not([aria-disabled='true']) {
+        border-color: var(--accent);
+        color: var(--accent);
+      }
+
+      .execution-btn:focus-visible,
+      .execution-input input:focus-visible,
+      .execution-table:focus-visible,
+      .execution-modal-body:focus-visible {
+        outline: 2px solid var(--accent);
+        outline-offset: 2px;
+      }
+
+      .execution-btn:disabled,
+      .execution-btn[aria-disabled='true'] {
+        opacity: 0.52;
+        cursor: not-allowed;
+      }
+
+      .execution-btn-primary {
+        border-color: var(--pressed-border);
+        background: var(--pressed-bg);
+        color: var(--pressed-text);
+      }
+
+      .execution-btn-primary:hover:not(:disabled):not([aria-disabled='true']) {
+        border-color: var(--accent);
+        color: var(--pressed-text);
+      }
+
+      .execution-btn-stop:not(:disabled) {
+        border-color: #f87171;
+        background: rgba(127, 29, 29, 0.38);
+        color: #fecaca;
+      }
+
+      :root[data-theme='light'] .execution-btn-stop:not(:disabled) {
+        border-color: #b91c1c;
+        background: #fee2e2;
+        color: #991b1b;
+      }
+
+      .execution-modal-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: auto;
+        padding: 1rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.85rem;
+        scrollbar-color: var(--border) transparent;
       }
 
       .execution-output {
+        margin: 0;
+        padding: 0.85rem;
+        border: 1px solid var(--border);
+        border-radius: 0.55rem;
+        background: var(--bg);
+        color: var(--text);
+        font:
+          400 0.88rem/1.55 ui-monospace,
+          SFMono-Regular,
+          Menlo,
+          Monaco,
+          Consolas,
+          monospace;
         white-space: pre-wrap;
         overflow-wrap: anywhere;
+      }
+
+      .execution-input:not([hidden]) {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.55rem;
+        padding: 0.75rem;
+        border: 1px solid var(--pressed-border);
+        border-radius: 0.55rem;
+        background: color-mix(in srgb, var(--pressed-bg) 35%, var(--surface));
+      }
+
+      .execution-input label {
+        flex: 1 0 100%;
+        font-size: 0.84rem;
+        font-weight: 600;
+        color: var(--text);
+      }
+
+      .execution-input input {
+        flex: 1 1 12rem;
+        min-width: 0;
+        min-height: 2.25rem;
+        padding: 0.45rem 0.7rem;
+        border: 1px solid var(--border);
+        border-radius: 0.45rem;
+        background: var(--surface);
+        color: var(--text);
+        font: inherit;
+      }
+
+      .execution-tables:empty {
+        display: none;
       }
 
       .execution-table {
         max-width: 100%;
         overflow: auto;
+        border: 1px solid var(--border);
+        border-radius: 0.5rem;
+      }
+
+      .execution-table + .execution-table {
+        margin-top: 0.75rem;
       }
 
       .execution-table table {
+        width: max-content;
+        min-width: 100%;
         border-collapse: collapse;
-        margin-block: 0.5rem;
+        font-size: 0.86rem;
+      }
+
+      .execution-table thead th {
+        background: var(--raised);
+        font-weight: 650;
       }
 
       .execution-table :is(th, td) {
         border: 1px solid var(--border);
-        padding: 0.35rem 0.6rem;
+        padding: 0.4rem 0.65rem;
         text-align: start;
         overflow-wrap: anywhere;
         min-width: 4ch;
@@ -711,6 +943,32 @@
           animation-iteration-count: 1 !important;
         }
       }
+      @media (max-width: 600px) {
+        .execution-modal {
+          width: calc(100vw - 1rem);
+          max-width: calc(100vw - 1rem);
+          max-height: calc(100vh - 1rem);
+          max-height: calc(100dvh - 1rem);
+          border-radius: 0.75rem;
+        }
+        .execution-modal-header {
+          padding: 0.75rem 0.85rem;
+        }
+        .execution-modal-bar {
+          padding: 0.65rem 0.85rem;
+          align-items: stretch;
+        }
+        .execution-actions {
+          width: 100%;
+          justify-content: flex-end;
+        }
+        .execution-modal-body {
+          padding: 0.85rem;
+        }
+        .execution-input button {
+          width: 100%;
+        }
+      }
       @media (max-width: 480px) {
         .gooey-nav {
           width: 100%;
@@ -729,7 +987,13 @@
         .scrub-field,
         .gooey-nav button,
         .gooey-nav select,
-        .editor {
+        .editor,
+        .execution-modal,
+        .execution-btn,
+        .execution-input,
+        .execution-input input,
+        .execution-output,
+        .execution-table {
           border: 1px solid ButtonText;
           forced-color-adjust: auto;
         }
@@ -740,7 +1004,11 @@
           color: HighlightText !important;
         }
         .gooey-nav button:focus-visible,
-        .gooey-nav select:focus-visible {
+        .gooey-nav select:focus-visible,
+        .execution-btn:focus-visible,
+        .execution-input input:focus-visible,
+        .execution-table:focus-visible,
+        .execution-modal-body:focus-visible {
           outline: 2px solid Highlight;
           outline-offset: 2px;
         }
@@ -808,8 +1076,15 @@
             <button id="theme" type="button" aria-pressed="true">Tema escuro</button>
           </span>
           <span class="gooey-item" id="executionControls" hidden>
-            <button id="runCode" type="button" aria-controls="executionPanel">Executar</button>
-            <button id="stopCode" type="button" disabled>Parar</button>
+            <button
+              id="runCode"
+              type="button"
+              aria-haspopup="dialog"
+              aria-controls="executionPanel"
+              aria-expanded="false"
+            >
+              Executar
+            </button>
           </span>
           <span class="gooey-item">
             <button id="copy" class="fuse-button" type="button" data-fusing="false">
@@ -853,16 +1128,65 @@
           <pre class="code-pre"><code id="codeLines"></code></pre>
         </div>
       </section>
-      <section class="editor execution" id="executionPanel" aria-labelledby="executionTitle" hidden>
-        <h2 id="executionTitle">Saída da execução</h2>
-        <p id="executionStatus" role="status" aria-atomic="true"></p>
-        <pre class="execution-output" id="executionOutput" hidden></pre>
-        <div id="executionTables"></div>
-      </section>
       <footer class="footer">
         <span id="lineCount">0 linhas</span><span id="updatedAt">Aguardando atualização</span>
       </footer>
     </main>
+    <dialog
+      class="execution-modal"
+      id="executionPanel"
+      aria-labelledby="executionTitle"
+      aria-describedby="executionStatus"
+    >
+      <div class="execution-modal-card">
+        <div class="execution-modal-header">
+          <div class="execution-heading">
+            <h2 id="executionTitle">Saída da execução</h2>
+            <span class="execution-lang" id="executionLanguage" hidden></span>
+          </div>
+          <button id="closeExecution" type="button" class="execution-btn execution-btn-close">
+            <span aria-hidden="true">×</span> Fechar
+          </button>
+        </div>
+        <div class="execution-modal-bar">
+          <p class="execution-status" id="executionStatus" role="status" aria-atomic="true"></p>
+          <div class="execution-actions">
+            <button id="stopCode" type="button" class="execution-btn execution-btn-stop" disabled>
+              Parar
+            </button>
+            <button id="rerunCode" type="button" class="execution-btn execution-btn-primary">
+              Executar novamente
+            </button>
+          </div>
+        </div>
+        <div
+          class="execution-modal-body"
+          id="executionBody"
+          tabindex="0"
+          aria-label="Área de saída da execução"
+        >
+          <pre class="execution-output" id="executionOutput" hidden></pre>
+          <form class="execution-input" id="executionInputForm" hidden>
+            <label for="executionInput">Resposta ao programa</label>
+            <input
+              id="executionInput"
+              type="text"
+              maxlength="4096"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <button
+              id="sendExecutionInput"
+              type="submit"
+              class="execution-btn execution-btn-primary"
+            >
+              Enviar resposta
+            </button>
+          </form>
+          <div class="execution-tables" id="executionTables"></div>
+        </div>
+      </div>
+    </dialog>
     <script nonce="{{LIVEPAD_NONCE}}">
       (() => {
         const codeLines = document.getElementById('codeLines');
@@ -1232,11 +1556,17 @@
         const copyLabel = document.getElementById('copyLabel');
         const executionControls = document.getElementById('executionControls');
         const executionPanel = document.getElementById('executionPanel');
+        const executionLanguage = document.getElementById('executionLanguage');
         const executionStatus = document.getElementById('executionStatus');
         const executionOutput = document.getElementById('executionOutput');
+        const executionInputForm = document.getElementById('executionInputForm');
+        const executionInput = document.getElementById('executionInput');
+        const sendExecutionInput = document.getElementById('sendExecutionInput');
         const executionTables = document.getElementById('executionTables');
         const runCode = document.getElementById('runCode');
         const stopCode = document.getElementById('stopCode');
+        const rerunCode = document.getElementById('rerunCode');
+        const closeExecution = document.getElementById('closeExecution');
         const executionEnabled = root.dataset.execution === 'true' && typeof Worker === 'function';
         const runtimePath = '/assets/execution/';
         const runtimeAssets = {
@@ -1251,6 +1581,8 @@
         };
         let running = null;
         let sqlWorker = null;
+        let modalTrigger = null;
+        let backdropPointerDown = false;
         const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
         const systemLight = window.matchMedia('(prefers-color-scheme: light)');
 
@@ -1277,11 +1609,100 @@
           }, 4000);
         }
 
+        function isExecutionModalOpen() {
+          return Boolean(executionPanel.open || executionPanel.hasAttribute('open'));
+        }
+
+        function getModalFocusableElements() {
+          const candidates = executionPanel.querySelectorAll(
+            'button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+          );
+          return Array.from(candidates).filter(
+            (element) => !element.hidden && !element.closest('[hidden]'),
+          );
+        }
+
+        function openExecutionModal(trigger) {
+          if (!isExecutionModalOpen()) {
+            modalTrigger =
+              trigger instanceof HTMLElement
+                ? trigger
+                : document.activeElement instanceof HTMLElement
+                  ? document.activeElement
+                  : null;
+            if (typeof executionPanel.showModal === 'function') {
+              executionPanel.showModal();
+            } else {
+              executionPanel.setAttribute('open', '');
+            }
+            document.body.classList.add('modal-open');
+            runCode.setAttribute('aria-expanded', 'true');
+          }
+          closeExecution.focus({ preventScroll: true });
+        }
+
+        function restoreFocusAfterModal() {
+          const candidates = [modalTrigger, runCode, pauseBtn];
+          modalTrigger = null;
+          for (const element of candidates) {
+            if (
+              element instanceof HTMLElement &&
+              element.isConnected &&
+              !executionPanel.contains(element) &&
+              !element.hidden &&
+              !element.closest('[hidden]') &&
+              !element.disabled
+            ) {
+              element.focus({ preventScroll: true });
+              return;
+            }
+          }
+        }
+
+        function closeExecutionModal() {
+          const wasRunning = Boolean(running);
+          const wasWaitingInput = Boolean(running?.inputBuffer);
+          if (running) {
+            interruptExecution(
+              running,
+              wasWaitingInput
+                ? 'Execução interrompida enquanto aguardava resposta.'
+                : 'Execução interrompida ao fechar a janela.',
+              { closingModal: true },
+            );
+          }
+          backdropPointerDown = false;
+          if (isExecutionModalOpen()) {
+            if (typeof executionPanel.close === 'function') {
+              executionPanel.close();
+            } else {
+              executionPanel.removeAttribute('open');
+            }
+          }
+          document.body.classList.remove('modal-open');
+          runCode.setAttribute('aria-expanded', 'false');
+          restoreFocusAfterModal();
+          if (wasRunning) {
+            announce(
+              wasWaitingInput
+                ? 'Execução interrompida enquanto aguardava resposta. Janela de execução fechada.'
+                : 'Execução interrompida. Janela de execução fechada.',
+            );
+          } else {
+            announce('Janela de execução fechada.');
+          }
+        }
+
         function refreshExecutionControls() {
           const supported = executionEnabled && Object.hasOwn(runtimeAssets, receivedLanguage);
+          const canRun = supported && Boolean(content.trim()) && !running;
           executionControls.hidden = !supported && !running;
-          runCode.setAttribute('aria-disabled', String(!supported || !content.trim() || !!running));
+          runCode.setAttribute('aria-disabled', String(!canRun));
           stopCode.disabled = !running;
+          rerunCode.disabled = !canRun;
+          const activeKind = running ? running.kind : supported ? receivedLanguage : '';
+          executionLanguage.textContent = activeKind ? languageLabel(activeKind) : '';
+          executionLanguage.hidden = !activeKind;
         }
 
         function renderExecutionTables(tables) {
@@ -1310,37 +1731,90 @@
           }
         }
 
-        function finishExecution(job, status, keepSql = false) {
+        function finishExecution(job, status, keepSql = false, options = {}) {
           if (running !== job) return;
           window.clearTimeout(job.timer);
+          job.inputBuffer = null;
           job.controller.abort();
           if (!keepSql) {
             job.worker?.terminate();
             if (sqlWorker === job.worker) sqlWorker = null;
           }
-          if (document.activeElement === stopCode) {
-            const target = Object.hasOwn(runtimeAssets, receivedLanguage) ? runCode : pauseBtn;
-            target.focus({ preventScroll: true });
-          }
+          const activeWasInsideExecution =
+            document.activeElement === stopCode ||
+            executionInputForm.contains(document.activeElement);
+          executionInputForm.hidden = true;
+          executionInput.value = '';
+          executionInput.readOnly = false;
+          sendExecutionInput.removeAttribute('aria-disabled');
           running = null;
           executionStatus.textContent = status;
           refreshExecutionControls();
+          if (!options.closingModal && isExecutionModalOpen() && activeWasInsideExecution) {
+            closeExecution.focus({ preventScroll: true });
+          }
         }
 
-        function interruptExecution(job, message) {
+        function interruptExecution(job, message, options = {}) {
           const reset = job.kind === 'sql' && sqlWorker === job.worker;
-          finishExecution(job, message + (reset ? ' O banco SQL temporário foi reiniciado.' : ''));
+          finishExecution(
+            job,
+            message + (reset ? ' O banco SQL temporário foi reiniciado.' : ''),
+            false,
+            options,
+          );
+        }
+
+        function startExecutionTimer(job) {
+          job.startedAt = performance.now();
+          executionStatus.textContent = 'Executando ' + languageLabel(job.kind) + '…';
+          job.timer = window.setTimeout(
+            () => interruptExecution(job, 'Tempo limite de execução atingido.'),
+            job.remaining,
+          );
         }
 
         function sendCode(job) {
           window.clearTimeout(job.timer);
-          executionStatus.textContent = 'Executando ' + languageLabel(job.kind) + '…';
-          job.timer = window.setTimeout(
-            () => interruptExecution(job, 'Tempo limite de execução atingido.'),
-            5000,
-          );
+          job.remaining = 5000;
+          startExecutionTimer(job);
           job.worker.postMessage({ type: 'run', code: job.code });
         }
+
+        function requestExecutionInput(job, message) {
+          window.clearTimeout(job.timer);
+          job.remaining -= performance.now() - job.startedAt;
+          if (job.remaining <= 0) {
+            interruptExecution(job, 'Tempo limite de execução atingido.');
+            return;
+          }
+          job.inputBuffer = message.buffer;
+          executionOutput.textContent = message.output;
+          executionOutput.hidden = !message.output;
+          executionStatus.textContent = 'O programa está aguardando uma resposta.';
+          executionInputForm.hidden = false;
+          executionInput.readOnly = false;
+          sendExecutionInput.removeAttribute('aria-disabled');
+          executionInput.focus();
+        }
+
+        executionInputForm.addEventListener('submit', (event) => {
+          event.preventDefault();
+          const job = running;
+          if (!job?.inputBuffer) return;
+          const state = new Int32Array(job.inputBuffer, 0, 1);
+          const bytes = new Uint8Array(job.inputBuffer, Int32Array.BYTES_PER_ELEMENT);
+          const answer = executionInput.value.slice(0, executionInput.maxLength);
+          const encoded = new TextEncoder().encode(answer);
+          bytes.set(encoded);
+          job.inputBuffer = null;
+          executionInput.value = '';
+          executionInput.readOnly = true;
+          sendExecutionInput.setAttribute('aria-disabled', 'true');
+          startExecutionTimer(job);
+          Atomics.store(state, 0, encoded.length + 1);
+          Atomics.notify(state, 0);
+        });
 
         function handleExecutionMessage(worker, message) {
           const job = running;
@@ -1348,6 +1822,8 @@
           if (message.type === 'ready') {
             if (job.kind === 'sql') sqlWorker = worker;
             sendCode(job);
+          } else if (message.type === 'input') {
+            requestExecutionInput(job, message);
           } else if (message.type === 'unavailable') {
             executionOutput.textContent = message.error;
             executionOutput.hidden = false;
@@ -1364,15 +1840,26 @@
           }
         }
 
-        runCode.addEventListener('click', async () => {
-          if (runCode.getAttribute('aria-disabled') === 'true') return;
+        async function startExecution(trigger) {
+          if (
+            !executionEnabled ||
+            !Object.hasOwn(runtimeAssets, receivedLanguage) ||
+            !content.trim() ||
+            running
+          ) {
+            return;
+          }
           const job = { kind: receivedLanguage, code: content, controller: new AbortController() };
           running = job;
-          executionPanel.hidden = false;
           executionOutput.hidden = true;
           executionOutput.textContent = '';
+          executionInputForm.hidden = true;
+          executionInput.value = '';
+          executionInput.readOnly = false;
+          sendExecutionInput.removeAttribute('aria-disabled');
           executionTables.replaceChildren();
           refreshExecutionControls();
+          openExecutionModal(trigger);
           try {
             if (job.kind === 'sql' && sqlWorker) {
               job.worker = sqlWorker;
@@ -1414,9 +1901,68 @@
           } catch (_) {
             finishExecution(job, 'Não foi possível iniciar a execução.');
           }
+        }
+
+        runCode.addEventListener('click', () => {
+          if (runCode.getAttribute('aria-disabled') === 'true') return;
+          startExecution(runCode);
+        });
+        rerunCode.addEventListener('click', () => {
+          if (rerunCode.disabled) return;
+          startExecution();
         });
         stopCode.addEventListener('click', () => {
           if (running) interruptExecution(running, 'Execução interrompida.');
+        });
+        closeExecution.addEventListener('click', () => {
+          closeExecutionModal();
+        });
+        executionPanel.addEventListener('cancel', (event) => {
+          event.preventDefault();
+          closeExecutionModal();
+        });
+        executionPanel.addEventListener('close', () => {
+          if (running) {
+            interruptExecution(
+              running,
+              running.inputBuffer
+                ? 'Execução interrompida enquanto aguardava resposta.'
+                : 'Execução interrompida ao fechar a janela.',
+              { closingModal: true },
+            );
+          }
+          backdropPointerDown = false;
+          document.body.classList.remove('modal-open');
+          runCode.setAttribute('aria-expanded', 'false');
+          restoreFocusAfterModal();
+        });
+        executionPanel.addEventListener('pointerdown', (event) => {
+          backdropPointerDown = event.target === executionPanel;
+        });
+        executionPanel.addEventListener('click', (event) => {
+          const shouldClose = backdropPointerDown && event.target === executionPanel;
+          backdropPointerDown = false;
+          if (shouldClose) closeExecutionModal();
+        });
+        executionPanel.addEventListener('keydown', (event) => {
+          if (event.key !== 'Tab' || !isExecutionModalOpen()) return;
+          const focusables = getModalFocusableElements();
+          if (focusables.length === 0) {
+            event.preventDefault();
+            return;
+          }
+          const first = focusables[0];
+          const last = focusables[focusables.length - 1];
+          const active = document.activeElement;
+          if (event.shiftKey) {
+            if (active === first || !executionPanel.contains(active)) {
+              event.preventDefault();
+              last.focus({ preventScroll: true });
+            }
+          } else if (active === last || !executionPanel.contains(active)) {
+            event.preventDefault();
+            first.focus({ preventScroll: true });
+          }
         });
 
         function updatePauseButtonLabel() {

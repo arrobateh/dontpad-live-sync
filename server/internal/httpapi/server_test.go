@@ -354,16 +354,32 @@ func TestExecutionAssetsAndWorkerPolicy(t *testing.T) {
 	})
 	url := fixture.server.URL
 	page := request(t, http.MethodGet, url+"/lesson", "", nil)
-	if !strings.Contains(string(readBody(t, page)), `data-execution="true"`) {
+	pageHTML := string(readBody(t, page))
+	if !strings.Contains(pageHTML, `data-execution="true"`) {
 		t.Fatal("pad execution should be enabled when runtime assets are configured")
+	}
+	if !strings.Contains(pageHTML, `<dialog`) || !strings.Contains(pageHTML, `id="executionPanel"`) || !strings.Contains(pageHTML, `id="closeExecution"`) || !strings.Contains(pageHTML, `id="stopCode"`) || !strings.Contains(pageHTML, `id="executionInputForm"`) {
+		t.Fatal("pad HTML should provide the execution dialog with close, stop, and interactive input controls")
+	}
+	dialogStart := strings.Index(pageHTML, "<dialog")
+	dialogEnd := strings.Index(pageHTML[dialogStart:], ">")
+	if dialogStart < 0 || dialogEnd < 0 || strings.Contains(pageHTML[dialogStart:dialogStart+dialogEnd], " open") {
+		t.Fatal("execution dialog must start closed")
 	}
 	if csp := page.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "worker-src 'self'") || strings.Contains(csp, "wasm-unsafe-eval") {
 		t.Fatalf("unexpected pad policy: %s", csp)
 	}
 
+	if page.Header.Get("Cross-Origin-Opener-Policy") != "same-origin" || page.Header.Get("Cross-Origin-Embedder-Policy") != "require-corp" {
+		t.Fatal("pad page must enable shared memory for interactive Python input")
+	}
+
 	worker := request(t, http.MethodGet, url+executionPath+"worker.js", "", nil)
 	body := readBody(t, worker)
 	policy := worker.Header.Get("Content-Security-Policy")
+	if worker.Header.Get("Cross-Origin-Embedder-Policy") != "require-corp" {
+		t.Fatal("worker must preserve cross-origin isolation")
+	}
 	if worker.StatusCode != http.StatusOK || len(body) == 0 || !strings.Contains(policy, "connect-src 'none'") || !strings.Contains(policy, "worker-src 'none'") || !strings.Contains(policy, "'wasm-unsafe-eval'") || strings.Contains(policy, "'unsafe-eval'") {
 		t.Fatalf("unexpected worker response: %d, policy %s", worker.StatusCode, policy)
 	}
