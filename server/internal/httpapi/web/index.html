@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR" data-theme="dark">
+<html data-execution="{{LIVEPAD_EXECUTION}}" lang="pt-BR" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -542,6 +542,44 @@
         padding: 0.85rem 0;
         scrollbar-color: var(--border) transparent;
       }
+      #executionControls[hidden] {
+        display: none;
+      }
+
+      .execution {
+        margin-block-start: 0.75rem;
+        min-height: auto;
+        padding: 1rem;
+      }
+
+      .execution h2 {
+        margin: 0;
+        font-size: 1rem;
+      }
+
+      .execution-output {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      .execution-table {
+        max-width: 100%;
+        overflow: auto;
+      }
+
+      .execution-table table {
+        border-collapse: collapse;
+        margin-block: 0.5rem;
+      }
+
+      .execution-table :is(th, td) {
+        border: 1px solid var(--border);
+        padding: 0.35rem 0.6rem;
+        text-align: start;
+        overflow-wrap: anywhere;
+        min-width: 4ch;
+      }
+
       .code-pre {
         margin: 0;
         padding: 0;
@@ -769,6 +807,10 @@
           <span class="gooey-item">
             <button id="theme" type="button" aria-pressed="true">Tema escuro</button>
           </span>
+          <span class="gooey-item" id="executionControls" hidden>
+            <button id="runCode" type="button" aria-controls="executionPanel">Executar</button>
+            <button id="stopCode" type="button" disabled>Parar</button>
+          </span>
           <span class="gooey-item">
             <button id="copy" class="fuse-button" type="button" data-fusing="false">
               <svg
@@ -810,6 +852,12 @@
         <div class="code-scroll" id="codeScroll">
           <pre class="code-pre"><code id="codeLines"></code></pre>
         </div>
+      </section>
+      <section class="editor execution" id="executionPanel" aria-labelledby="executionTitle" hidden>
+        <h2 id="executionTitle">Saída da execução</h2>
+        <p id="executionStatus" role="status" aria-atomic="true"></p>
+        <pre class="execution-output" id="executionOutput" hidden></pre>
+        <div id="executionTables"></div>
       </section>
       <footer class="footer">
         <span id="lineCount">0 linhas</span><span id="updatedAt">Aguardando atualização</span>
@@ -1182,6 +1230,27 @@
         const themeBtn = document.getElementById('theme');
         const copyBtn = document.getElementById('copy');
         const copyLabel = document.getElementById('copyLabel');
+        const executionControls = document.getElementById('executionControls');
+        const executionPanel = document.getElementById('executionPanel');
+        const executionStatus = document.getElementById('executionStatus');
+        const executionOutput = document.getElementById('executionOutput');
+        const executionTables = document.getElementById('executionTables');
+        const runCode = document.getElementById('runCode');
+        const stopCode = document.getElementById('stopCode');
+        const executionEnabled = root.dataset.execution === 'true' && typeof Worker === 'function';
+        const runtimePath = '/assets/execution/';
+        const runtimeAssets = {
+          python: [
+            'pyodide.js',
+            'pyodide.asm.js',
+            'pyodide.asm.wasm',
+            'pyodide-lock.json',
+            'python_stdlib.zip',
+          ],
+          sql: ['sql-wasm.js', 'sql-wasm.wasm'],
+        };
+        let running = null;
+        let sqlWorker = null;
         const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
         const systemLight = window.matchMedia('(prefers-color-scheme: light)');
 
@@ -1208,6 +1277,148 @@
           }, 4000);
         }
 
+        function refreshExecutionControls() {
+          const supported = executionEnabled && Object.hasOwn(runtimeAssets, receivedLanguage);
+          executionControls.hidden = !supported && !running;
+          runCode.setAttribute('aria-disabled', String(!supported || !content.trim() || !!running));
+          stopCode.disabled = !running;
+        }
+
+        function renderExecutionTables(tables) {
+          for (const table of tables) {
+            const wrapper = document.createElement('div');
+            wrapper.className = 'execution-table';
+            wrapper.tabIndex = 0;
+            wrapper.setAttribute('role', 'region');
+            const label = 'Resultado SQL ' + (executionTables.childElementCount + 1);
+            wrapper.setAttribute('aria-label', label);
+            const element = document.createElement('table');
+            const heading = element.createTHead().insertRow();
+            for (const name of table.columns) {
+              const column = document.createElement('th');
+              column.scope = 'col';
+              column.textContent = name;
+              heading.appendChild(column);
+            }
+            const body = element.createTBody();
+            for (const values of table.rows) {
+              const row = body.insertRow();
+              for (const value of values) row.insertCell().textContent = value;
+            }
+            wrapper.appendChild(element);
+            executionTables.appendChild(wrapper);
+          }
+        }
+
+        function finishExecution(job, status, keepSql = false) {
+          if (running !== job) return;
+          window.clearTimeout(job.timer);
+          job.controller.abort();
+          if (!keepSql) {
+            job.worker?.terminate();
+            if (sqlWorker === job.worker) sqlWorker = null;
+          }
+          if (document.activeElement === stopCode) {
+            const target = Object.hasOwn(runtimeAssets, receivedLanguage) ? runCode : pauseBtn;
+            target.focus({ preventScroll: true });
+          }
+          running = null;
+          executionStatus.textContent = status;
+          refreshExecutionControls();
+        }
+
+        function interruptExecution(job, message) {
+          const reset = job.kind === 'sql' && sqlWorker === job.worker;
+          finishExecution(job, message + (reset ? ' O banco SQL temporário foi reiniciado.' : ''));
+        }
+
+        function sendCode(job) {
+          window.clearTimeout(job.timer);
+          executionStatus.textContent = 'Executando ' + languageLabel(job.kind) + '…';
+          job.timer = window.setTimeout(
+            () => interruptExecution(job, 'Tempo limite de execução atingido.'),
+            5000,
+          );
+          job.worker.postMessage({ type: 'run', code: job.code });
+        }
+
+        function handleExecutionMessage(worker, message) {
+          const job = running;
+          if (!job || job.worker !== worker) return;
+          if (message.type === 'ready') {
+            if (job.kind === 'sql') sqlWorker = worker;
+            sendCode(job);
+          } else if (message.type === 'unavailable') {
+            executionOutput.textContent = message.error;
+            executionOutput.hidden = false;
+            finishExecution(job, 'Não foi possível carregar o ambiente de execução.');
+          } else if (message.type === 'result') {
+            executionOutput.textContent = [message.output, message.error]
+              .filter(Boolean)
+              .join('\n');
+            executionOutput.hidden = !executionOutput.textContent;
+            renderExecutionTables(message.tables);
+            let status = message.error ? 'Execução terminou com erro.' : 'Execução concluída.';
+            if (message.truncated) status += ' A saída exibida foi limitada.';
+            finishExecution(job, status, job.kind === 'sql');
+          }
+        }
+
+        runCode.addEventListener('click', async () => {
+          if (runCode.getAttribute('aria-disabled') === 'true') return;
+          const job = { kind: receivedLanguage, code: content, controller: new AbortController() };
+          running = job;
+          executionPanel.hidden = false;
+          executionOutput.hidden = true;
+          executionOutput.textContent = '';
+          executionTables.replaceChildren();
+          refreshExecutionControls();
+          try {
+            if (job.kind === 'sql' && sqlWorker) {
+              job.worker = sqlWorker;
+              sendCode(job);
+              return;
+            }
+            executionStatus.textContent = 'Carregando ' + languageLabel(job.kind) + '…';
+            job.timer = window.setTimeout(
+              () => finishExecution(job, 'Tempo limite ao carregar o ambiente.'),
+              45000,
+            );
+            const files = await Promise.all(
+              runtimeAssets[job.kind].map(async (name) => {
+                const response = await fetch(runtimePath + name, {
+                  signal: job.controller.signal,
+                  redirect: 'error',
+                });
+                if (!response.ok) throw new Error('O ambiente de execução está indisponível.');
+                return [name, await response.blob()];
+              }),
+            );
+            if (running !== job) return;
+            const worker = new Worker(runtimePath + 'worker.js');
+            job.worker = worker;
+            worker.onmessage = ({ data }) => handleExecutionMessage(worker, data);
+            worker.onerror = () => {
+              if (running?.worker === worker)
+                finishExecution(running, 'Falha no ambiente de execução.');
+              else if (sqlWorker === worker) {
+                worker.terminate();
+                sqlWorker = null;
+              }
+            };
+            worker.postMessage({
+              type: 'init',
+              language: job.kind,
+              files: Object.fromEntries(files),
+            });
+          } catch (_) {
+            finishExecution(job, 'Não foi possível iniciar a execução.');
+          }
+        });
+        stopCode.addEventListener('click', () => {
+          if (running) interruptExecution(running, 'Execução interrompida.');
+        });
+
         function updatePauseButtonLabel() {
           pauseBtn.setAttribute('aria-pressed', String(updatesPaused));
           if (!updatesPaused) {
@@ -1225,6 +1436,7 @@
           content = pad.content;
           if (typeof pad.languageId === 'string') updateLanguage(pad.languageId);
           else render();
+          refreshExecutionControls();
           lastUpdated = Date.now();
           updatedAt.textContent =
             'Atualizado às ' +
@@ -1576,6 +1788,7 @@
         applyFontSize(currentFontSize);
         applyWrap(wrapEnabled);
         updatePauseButtonLabel();
+        refreshExecutionControls();
         const displayPath = '/' + (path || 'LivePad');
         title.textContent = displayPath;
         editorPath.textContent = displayPath;

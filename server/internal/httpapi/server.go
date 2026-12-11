@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"strings"
@@ -17,11 +18,12 @@ import (
 	"github.com/arrobateh/dontpad-live-sync/server/internal/pad"
 )
 
-//go:embed web/index.html
+//go:embed web/index.html web/execution-worker.js
 var webFiles embed.FS
 
 type Config struct {
 	Store                  *pad.Store
+	ExecutionAssets        fs.FS
 	Hub                    *pad.Hub
 	MaxBytes               int
 	KeepAlive              time.Duration
@@ -30,15 +32,16 @@ type Config struct {
 }
 
 type Server struct {
-	store         *pad.Store
-	hub           *pad.Hub
-	maxBytes      int
-	keepAlive     time.Duration
-	createLimit   int
-	createWindow  time.Duration
-	rateMu        sync.Mutex
-	creationRates map[string]creationRate
-	handler       http.Handler
+	store           *pad.Store
+	hub             *pad.Hub
+	maxBytes        int
+	keepAlive       time.Duration
+	createLimit     int
+	createWindow    time.Duration
+	rateMu          sync.Mutex
+	creationRates   map[string]creationRate
+	handler         http.Handler
+	executionAssets fs.FS
 }
 
 type creationRate struct {
@@ -68,13 +71,14 @@ func NewServer(config Config) *Server {
 		createWindow = time.Hour
 	}
 	s := &Server{
-		store:         config.Store,
-		hub:           hub,
-		maxBytes:      maxBytes,
-		keepAlive:     keepAlive,
-		createLimit:   createLimit,
-		createWindow:  createWindow,
-		creationRates: make(map[string]creationRate),
+		store:           config.Store,
+		executionAssets: config.ExecutionAssets,
+		hub:             hub,
+		maxBytes:        maxBytes,
+		keepAlive:       keepAlive,
+		createLimit:     createLimit,
+		createWindow:    createWindow,
+		creationRates:   make(map[string]creationRate),
 	}
 	if s.store == nil {
 		s.store, _ = pad.NewStore(pad.StoreOptions{MaxBytes: maxBytes})
@@ -88,6 +92,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.S
 func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	setSecurityHeaders(w)
 	switch {
+	case strings.HasPrefix(r.URL.Path, executionPath):
+		s.serveExecution(w, r)
 	case r.URL.Path == "/healthz":
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w)
@@ -325,10 +331,13 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nonce := base64.RawStdEncoding.EncodeToString(nonceBytes)
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; img-src 'self' data:; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
-	_, _ = io.WriteString(w, strings.ReplaceAll(string(data), "{{LIVEPAD_NONCE}}", nonce))
+	_, _ = io.WriteString(w, strings.NewReplacer(
+		"{{LIVEPAD_NONCE}}", nonce,
+		"{{LIVEPAD_EXECUTION}}", fmt.Sprint(s.executionAssets != nil),
+	).Replace(string(data)))
 }
 
 func writeSSE(w io.Writer, snapshot apiPad) error {

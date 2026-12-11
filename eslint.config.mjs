@@ -2,7 +2,9 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 export default tseslint.config(
-  { ignores: ['dist/**', 'coverage/**', 'node_modules/**', 'poc/**'] },
+  {
+    ignores: ['dist/**', 'coverage/**', 'node_modules/**', 'poc/**', 'server/execution/assets/**'],
+  },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

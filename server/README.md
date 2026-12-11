@@ -53,3 +53,18 @@ A taxa usa janela de uma hora e o IP de `CF-Connecting-IP` quando presente, caso
 5. Mantenha backups do volume Docker `livepad-data` e teste restauração. O token de escrita não pode ser recuperado caso a resposta da criação seja perdida; nesse caso, aguarde a expiração do pad para reivindicar novamente ou use um path novo.
 
 O servidor não habilita CORS para clientes externos, não fornece uma API de administração e não implementa contas individuais, histórico ou controle de acesso de leitura. O Cloudflare Tunnel não substitui backup ou gestão segura do token por página.
+
+### Executar exemplos no navegador
+
+Em pads Python ou SQL, o botão **Executar** usa a linguagem enviada pelo VS Code. A saída mostra mensagens, erros e tabelas de consulta. O botão **Parar** encerra a execução, que também tem um limite de cinco segundos após o carregamento do ambiente.
+
+- Python usa Pyodide com a biblioteca padrão incluída e inicia um ambiente novo por execução. Pacotes externos e entrada interativa ficam fora desse modo.
+- SQL usa SQLite em memória. O banco fica disponível entre execuções na mesma aba. Fechar ou recarregar a aba, interromper uma consulta em andamento ou atingir o limite de tempo reinicia o banco.
+- As dependências são carregadas no primeiro uso de cada linguagem. Todo o processamento acontece no navegador, em um worker sem acesso à rede.
+
+O Dockerfile prepara os arquivos automaticamente. Para testar com `go run` fora do Docker, no diretório `server/`:
+
+```sh
+sh execution/install-assets.sh
+LIVEPAD_EXECUTION_DIR=execution/assets go run ./cmd/livepad
+```

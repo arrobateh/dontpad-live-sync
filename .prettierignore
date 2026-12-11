@@ -5,3 +5,5 @@ poc/
 docs/
 *.md
 package-lock.json
+
+server/execution/assets/

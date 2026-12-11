@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -34,9 +35,19 @@ func main() {
 	if err != nil {
 		log.Fatalf("initialize pad store: %v", err)
 	}
+	var executionAssets fs.FS
+	if directory := os.Getenv("LIVEPAD_EXECUTION_DIR"); directory != "" {
+		executionAssets = os.DirFS(directory)
+	}
 	server := &http.Server{
-		Addr:              envOr("LIVEPAD_ADDR", ":8080"),
-		Handler:           httpapi.NewServer(httpapi.Config{Store: store, Hub: pad.NewHub(0), MaxBytes: maxBytes, CreateRateLimitPerHour: createRateLimit}),
+		Addr: envOr("LIVEPAD_ADDR", ":8080"),
+		Handler: httpapi.NewServer(httpapi.Config{
+			Store:                  store,
+			Hub:                    pad.NewHub(0),
+			MaxBytes:               maxBytes,
+			CreateRateLimitPerHour: createRateLimit,
+			ExecutionAssets:        executionAssets,
+		}),
 		ReadHeaderTimeout: 5 * time.Second,
 		IdleTimeout:       60 * time.Second,
 	}

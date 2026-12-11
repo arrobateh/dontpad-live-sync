@@ -1,0 +1,893 @@
+diff --git a/.prettierignore b/.prettierignore
+index ed80497..dd147d9 100644
+--- a/.prettierignore
++++ b/.prettierignore
+@@ -5,3 +5,5 @@ poc/
+ docs/
+ *.md
+ package-lock.json
++
++server/execution/assets/
+diff --git a/eslint.config.mjs b/eslint.config.mjs
+index 0f25364..7798208 100644
+--- a/eslint.config.mjs
++++ b/eslint.config.mjs
+@@ -2,7 +2,9 @@ import js from '@eslint/js';
+ import tseslint from 'typescript-eslint';
+ 
+ export default tseslint.config(
+-  { ignores: ['dist/**', 'coverage/**', 'node_modules/**', 'poc/**'] },
++  {
++    ignores: ['dist/**', 'coverage/**', 'node_modules/**', 'poc/**', 'server/execution/assets/**'],
++  },
+   js.configs.recommended,
+   ...tseslint.configs.recommended,
+   {
+diff --git a/server/Dockerfile b/server/Dockerfile
+index 6115a30..9fdca15 100644
+--- a/server/Dockerfile
++++ b/server/Dockerfile
+@@ -1,3 +1,8 @@
++FROM node:22-alpine AS execution
++WORKDIR /src/execution
++COPY execution/package*.json execution/install-assets.sh ./
++RUN sh install-assets.sh
++
+ FROM golang:1.24-alpine AS build
+ WORKDIR /src
+ COPY go.mod ./
+@@ -7,8 +12,9 @@ RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/livepad
+ FROM alpine:3.21
+ RUN addgroup -S livepad && adduser -S -G livepad livepad && mkdir -p /data && chown livepad:livepad /data
+ COPY --from=build /out/livepad /usr/local/bin/livepad
++COPY --from=execution /src/execution/assets/ /usr/local/share/livepad/execution/
+ USER livepad:livepad
+-ENV LIVEPAD_ADDR=:8080 LIVEPAD_DATA_DIR=/data
++ENV LIVEPAD_ADDR=:8080 LIVEPAD_DATA_DIR=/data LIVEPAD_EXECUTION_DIR=/usr/local/share/livepad/execution
+ EXPOSE 8080
+ VOLUME ["/data"]
+ HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 CMD wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1
+diff --git a/server/README.md b/server/README.md
+index 5489bae..5398bd2 100644
+--- a/server/README.md
++++ b/server/README.md
+@@ -53,3 +53,18 @@ A taxa usa janela de uma hora e o IP de `CF-Connecting-IP` quando presente, caso
+ 5. Mantenha backups do volume Docker `livepad-data` e teste restauração. O token de escrita não pode ser recuperado caso a resposta da criação seja perdida; nesse caso, aguarde a expiração do pad para reivindicar novamente ou use um path novo.
+ 
+ O servidor não habilita CORS para clientes externos, não fornece uma API de administração e não implementa contas individuais, histórico ou controle de acesso de leitura. O Cloudflare Tunnel não substitui backup ou gestão segura do token por página.
++
++### Executar exemplos no navegador
++
++Em pads Python ou SQL, o botão **Executar** usa a linguagem enviada pelo VS Code. A saída mostra mensagens, erros e tabelas de consulta. O botão **Parar** encerra a execução, que também tem um limite de cinco segundos após o carregamento do ambiente.
++
++- Python usa Pyodide com a biblioteca padrão incluída e inicia um ambiente novo por execução. Pacotes externos e entrada interativa ficam fora desse modo.
++- SQL usa SQLite em memória. O banco fica disponível entre execuções na mesma aba. Fechar ou recarregar a aba, interromper uma consulta em andamento ou atingir o limite de tempo reinicia o banco.
++- As dependências são carregadas no primeiro uso de cada linguagem. Todo o processamento acontece no navegador, em um worker sem acesso à rede.
++
++O Dockerfile prepara os arquivos automaticamente. Para testar com `go run` fora do Docker, no diretório `server/`:
++
++```sh
++sh execution/install-assets.sh
++LIVEPAD_EXECUTION_DIR=execution/assets go run ./cmd/livepad
++```
+diff --git a/server/cmd/livepad/main.go b/server/cmd/livepad/main.go
+index 8833394..11184ab 100644
+--- a/server/cmd/livepad/main.go
++++ b/server/cmd/livepad/main.go
+@@ -3,6 +3,7 @@ package main
+ import (
+ 	"context"
+ 	"errors"
++	"io/fs"
+ 	"log"
+ 	"net/http"
+ 	"os"
+@@ -34,9 +35,19 @@ func main() {
+ 	if err != nil {
+ 		log.Fatalf("initialize pad store: %v", err)
+ 	}
++	var executionAssets fs.FS
++	if directory := os.Getenv("LIVEPAD_EXECUTION_DIR"); directory != "" {
++		executionAssets = os.DirFS(directory)
++	}
+ 	server := &http.Server{
+-		Addr:              envOr("LIVEPAD_ADDR", ":8080"),
+-		Handler:           httpapi.NewServer(httpapi.Config{Store: store, Hub: pad.NewHub(0), MaxBytes: maxBytes, CreateRateLimitPerHour: createRateLimit}),
++		Addr: envOr("LIVEPAD_ADDR", ":8080"),
++		Handler: httpapi.NewServer(httpapi.Config{
++			Store:                  store,
++			Hub:                    pad.NewHub(0),
++			MaxBytes:               maxBytes,
++			CreateRateLimitPerHour: createRateLimit,
++			ExecutionAssets:        executionAssets,
++		}),
+ 		ReadHeaderTimeout: 5 * time.Second,
+ 		IdleTimeout:       60 * time.Second,
+ 	}
+diff --git a/server/internal/httpapi/server.go b/server/internal/httpapi/server.go
+index 8205d22..0b5cb12 100644
+--- a/server/internal/httpapi/server.go
++++ b/server/internal/httpapi/server.go
+@@ -8,6 +8,7 @@ import (
+ 	"errors"
+ 	"fmt"
+ 	"io"
++	"io/fs"
+ 	"net"
+ 	"net/http"
+ 	"strings"
+@@ -17,11 +18,12 @@ import (
+ 	"github.com/arrobateh/dontpad-live-sync/server/internal/pad"
+ )
+ 
+-//go:embed web/index.html
++//go:embed web/index.html web/execution-worker.js
+ var webFiles embed.FS
+ 
+ type Config struct {
+ 	Store                  *pad.Store
++	ExecutionAssets        fs.FS
+ 	Hub                    *pad.Hub
+ 	MaxBytes               int
+ 	KeepAlive              time.Duration
+@@ -30,15 +32,16 @@ type Config struct {
+ }
+ 
+ type Server struct {
+-	store         *pad.Store
+-	hub           *pad.Hub
+-	maxBytes      int
+-	keepAlive     time.Duration
+-	createLimit   int
+-	createWindow  time.Duration
+-	rateMu        sync.Mutex
+-	creationRates map[string]creationRate
+-	handler       http.Handler
++	store           *pad.Store
++	hub             *pad.Hub
++	maxBytes        int
++	keepAlive       time.Duration
++	createLimit     int
++	createWindow    time.Duration
++	rateMu          sync.Mutex
++	creationRates   map[string]creationRate
++	handler         http.Handler
++	executionAssets fs.FS
+ }
+ 
+ type creationRate struct {
+@@ -68,13 +71,14 @@ func NewServer(config Config) *Server {
+ 		createWindow = time.Hour
+ 	}
+ 	s := &Server{
+-		store:         config.Store,
+-		hub:           hub,
+-		maxBytes:      maxBytes,
+-		keepAlive:     keepAlive,
+-		createLimit:   createLimit,
+-		createWindow:  createWindow,
+-		creationRates: make(map[string]creationRate),
++		store:           config.Store,
++		executionAssets: config.ExecutionAssets,
++		hub:             hub,
++		maxBytes:        maxBytes,
++		keepAlive:       keepAlive,
++		createLimit:     createLimit,
++		createWindow:    createWindow,
++		creationRates:   make(map[string]creationRate),
+ 	}
+ 	if s.store == nil {
+ 		s.store, _ = pad.NewStore(pad.StoreOptions{MaxBytes: maxBytes})
+@@ -88,6 +92,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.handler.S
+ func (s *Server) serveHTTP(w http.ResponseWriter, r *http.Request) {
+ 	setSecurityHeaders(w)
+ 	switch {
++	case strings.HasPrefix(r.URL.Path, executionPath):
++		s.serveExecution(w, r)
+ 	case r.URL.Path == "/healthz":
+ 		if r.Method != http.MethodGet {
+ 			methodNotAllowed(w)
+@@ -325,10 +331,13 @@ func (s *Server) servePage(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 	nonce := base64.RawStdEncoding.EncodeToString(nonceBytes)
+-	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
++	w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; img-src 'self' data:; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+ 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+ 	w.WriteHeader(http.StatusOK)
+-	_, _ = io.WriteString(w, strings.ReplaceAll(string(data), "{{LIVEPAD_NONCE}}", nonce))
++	_, _ = io.WriteString(w, strings.NewReplacer(
++		"{{LIVEPAD_NONCE}}", nonce,
++		"{{LIVEPAD_EXECUTION}}", fmt.Sprint(s.executionAssets != nil),
++	).Replace(string(data)))
+ }
+ 
+ func writeSSE(w io.Writer, snapshot apiPad) error {
+diff --git a/server/internal/httpapi/server_test.go b/server/internal/httpapi/server_test.go
+index 1da05c9..b33f675 100644
+--- a/server/internal/httpapi/server_test.go
++++ b/server/internal/httpapi/server_test.go
+@@ -11,6 +11,7 @@ import (
+ 	"net/http/httptest"
+ 	"strings"
+ 	"testing"
++	"testing/fstest"
+ 	"time"
+ 
+ 	"github.com/arrobateh/dontpad-live-sync/server/internal/pad"
+@@ -307,6 +308,9 @@ func TestPageHTMLHasCSPAndRoot(t *testing.T) {
+ 	if response.StatusCode != http.StatusOK || !strings.Contains(body, `id="codeLines"`) || !strings.Contains(body, "textContent") {
+ 		t.Fatal("pad route should serve the read-only HTML page")
+ 	}
++	if !strings.Contains(body, `data-execution="false"`) {
++		t.Fatal("pad execution should be disabled without runtime assets")
++	}
+ 	if !strings.Contains(body, "copyWithTextarea") || !strings.Contains(body, "copy-buffer") {
+ 		t.Fatal("pad HTML should include the CSP-safe clipboard copy fallback")
+ 	}
+@@ -340,3 +344,37 @@ func TestRootBodyLimit(t *testing.T) {
+ 	}
+ 	readBody(t, response)
+ }
++
++func TestExecutionAssetsAndWorkerPolicy(t *testing.T) {
++	fixture := newTestServerWithConfig(t, pad.StoreOptions{}, Config{
++		ExecutionAssets: fstest.MapFS{
++			"sql-wasm.wasm": {Data: []byte("wasm bytes")},
++			"hidden.txt":    {Data: []byte("unlisted")},
++		},
++	})
++	url := fixture.server.URL
++	page := request(t, http.MethodGet, url+"/lesson", "", nil)
++	if !strings.Contains(string(readBody(t, page)), `data-execution="true"`) {
++		t.Fatal("pad execution should be enabled when runtime assets are configured")
++	}
++	if csp := page.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "worker-src 'self'") || strings.Contains(csp, "wasm-unsafe-eval") {
++		t.Fatalf("unexpected pad policy: %s", csp)
++	}
++
++	worker := request(t, http.MethodGet, url+executionPath+"worker.js", "", nil)
++	body := readBody(t, worker)
++	policy := worker.Header.Get("Content-Security-Policy")
++	if worker.StatusCode != http.StatusOK || len(body) == 0 || !strings.Contains(policy, "connect-src 'none'") || !strings.Contains(policy, "worker-src 'none'") || !strings.Contains(policy, "'wasm-unsafe-eval'") || strings.Contains(policy, "'unsafe-eval'") {
++		t.Fatalf("unexpected worker response: %d, policy %s", worker.StatusCode, policy)
++	}
++
++	runtime := request(t, http.MethodGet, url+executionPath+"sql-wasm.wasm", "", nil)
++	if runtime.StatusCode != http.StatusOK || runtime.Header.Get("Content-Type") != "application/wasm" || string(readBody(t, runtime)) != "wasm bytes" {
++		t.Fatal("configured runtime artifact should be served with its explicit MIME type")
++	}
++	unlisted := request(t, http.MethodGet, url+executionPath+"hidden.txt", "", nil)
++	readBody(t, unlisted)
++	if unlisted.StatusCode != http.StatusNotFound {
++		t.Fatal("unlisted files must not be served")
++	}
++}
+diff --git a/server/internal/httpapi/web/index.html b/server/internal/httpapi/web/index.html
+index efc24d1..896fb7d 100644
+--- a/server/internal/httpapi/web/index.html
++++ b/server/internal/httpapi/web/index.html
+@@ -1,5 +1,5 @@
+ <!doctype html>
+-<html lang="pt-BR" data-theme="dark">
++<html data-execution="{{LIVEPAD_EXECUTION}}" lang="pt-BR" data-theme="dark">
+   <head>
+     <meta charset="utf-8" />
+     <meta name="viewport" content="width=device-width, initial-scale=1" />
+@@ -542,6 +542,44 @@
+         padding: 0.85rem 0;
+         scrollbar-color: var(--border) transparent;
+       }
++      #executionControls[hidden] {
++        display: none;
++      }
++
++      .execution {
++        margin-block-start: 0.75rem;
++        min-height: auto;
++        padding: 1rem;
++      }
++
++      .execution h2 {
++        margin: 0;
++        font-size: 1rem;
++      }
++
++      .execution-output {
++        white-space: pre-wrap;
++        overflow-wrap: anywhere;
++      }
++
++      .execution-table {
++        max-width: 100%;
++        overflow: auto;
++      }
++
++      .execution-table table {
++        border-collapse: collapse;
++        margin-block: 0.5rem;
++      }
++
++      .execution-table :is(th, td) {
++        border: 1px solid var(--border);
++        padding: 0.35rem 0.6rem;
++        text-align: start;
++        overflow-wrap: anywhere;
++        min-width: 4ch;
++      }
++
+       .code-pre {
+         margin: 0;
+         padding: 0;
+@@ -769,6 +807,10 @@
+           <span class="gooey-item">
+             <button id="theme" type="button" aria-pressed="true">Tema escuro</button>
+           </span>
++          <span class="gooey-item" id="executionControls" hidden>
++            <button id="runCode" type="button" aria-controls="executionPanel">Executar</button>
++            <button id="stopCode" type="button" disabled>Parar</button>
++          </span>
+           <span class="gooey-item">
+             <button id="copy" class="fuse-button" type="button" data-fusing="false">
+               <svg
+@@ -811,6 +853,12 @@
+           <pre class="code-pre"><code id="codeLines"></code></pre>
+         </div>
+       </section>
++      <section class="editor execution" id="executionPanel" aria-labelledby="executionTitle" hidden>
++        <h2 id="executionTitle">Saída da execução</h2>
++        <p id="executionStatus" role="status" aria-atomic="true"></p>
++        <pre class="execution-output" id="executionOutput" hidden></pre>
++        <div id="executionTables"></div>
++      </section>
+       <footer class="footer">
+         <span id="lineCount">0 linhas</span><span id="updatedAt">Aguardando atualização</span>
+       </footer>
+@@ -1182,6 +1230,27 @@
+         const themeBtn = document.getElementById('theme');
+         const copyBtn = document.getElementById('copy');
+         const copyLabel = document.getElementById('copyLabel');
++        const executionControls = document.getElementById('executionControls');
++        const executionPanel = document.getElementById('executionPanel');
++        const executionStatus = document.getElementById('executionStatus');
++        const executionOutput = document.getElementById('executionOutput');
++        const executionTables = document.getElementById('executionTables');
++        const runCode = document.getElementById('runCode');
++        const stopCode = document.getElementById('stopCode');
++        const executionEnabled = root.dataset.execution === 'true' && typeof Worker === 'function';
++        const runtimePath = '/assets/execution/';
++        const runtimeAssets = {
++          python: [
++            'pyodide.js',
++            'pyodide.asm.js',
++            'pyodide.asm.wasm',
++            'pyodide-lock.json',
++            'python_stdlib.zip',
++          ],
++          sql: ['sql-wasm.js', 'sql-wasm.wasm'],
++        };
++        let running = null;
++        let sqlWorker = null;
+         const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+         const systemLight = window.matchMedia('(prefers-color-scheme: light)');
+ 
+@@ -1208,6 +1277,148 @@
+           }, 4000);
+         }
+ 
++        function refreshExecutionControls() {
++          const supported = executionEnabled && Object.hasOwn(runtimeAssets, receivedLanguage);
++          executionControls.hidden = !supported && !running;
++          runCode.setAttribute('aria-disabled', String(!supported || !content.trim() || !!running));
++          stopCode.disabled = !running;
++        }
++
++        function renderExecutionTables(tables) {
++          for (const table of tables) {
++            const wrapper = document.createElement('div');
++            wrapper.className = 'execution-table';
++            wrapper.tabIndex = 0;
++            wrapper.setAttribute('role', 'region');
++            const label = 'Resultado SQL ' + (executionTables.childElementCount + 1);
++            wrapper.setAttribute('aria-label', label);
++            const element = document.createElement('table');
++            const heading = element.createTHead().insertRow();
++            for (const name of table.columns) {
++              const column = document.createElement('th');
++              column.scope = 'col';
++              column.textContent = name;
++              heading.appendChild(column);
++            }
++            const body = element.createTBody();
++            for (const values of table.rows) {
++              const row = body.insertRow();
++              for (const value of values) row.insertCell().textContent = value;
++            }
++            wrapper.appendChild(element);
++            executionTables.appendChild(wrapper);
++          }
++        }
++
++        function finishExecution(job, status, keepSql = false) {
++          if (running !== job) return;
++          window.clearTimeout(job.timer);
++          job.controller.abort();
++          if (!keepSql) {
++            job.worker?.terminate();
++            if (sqlWorker === job.worker) sqlWorker = null;
++          }
++          if (document.activeElement === stopCode) {
++            const target = Object.hasOwn(runtimeAssets, receivedLanguage) ? runCode : pauseBtn;
++            target.focus({ preventScroll: true });
++          }
++          running = null;
++          executionStatus.textContent = status;
++          refreshExecutionControls();
++        }
++
++        function interruptExecution(job, message) {
++          const reset = job.kind === 'sql' && sqlWorker === job.worker;
++          finishExecution(job, message + (reset ? ' O banco SQL temporário foi reiniciado.' : ''));
++        }
++
++        function sendCode(job) {
++          window.clearTimeout(job.timer);
++          executionStatus.textContent = 'Executando ' + languageLabel(job.kind) + '…';
++          job.timer = window.setTimeout(
++            () => interruptExecution(job, 'Tempo limite de execução atingido.'),
++            5000,
++          );
++          job.worker.postMessage({ type: 'run', code: job.code });
++        }
++
++        function handleExecutionMessage(worker, message) {
++          const job = running;
++          if (!job || job.worker !== worker) return;
++          if (message.type === 'ready') {
++            if (job.kind === 'sql') sqlWorker = worker;
++            sendCode(job);
++          } else if (message.type === 'unavailable') {
++            executionOutput.textContent = message.error;
++            executionOutput.hidden = false;
++            finishExecution(job, 'Não foi possível carregar o ambiente de execução.');
++          } else if (message.type === 'result') {
++            executionOutput.textContent = [message.output, message.error]
++              .filter(Boolean)
++              .join('\n');
++            executionOutput.hidden = !executionOutput.textContent;
++            renderExecutionTables(message.tables);
++            let status = message.error ? 'Execução terminou com erro.' : 'Execução concluída.';
++            if (message.truncated) status += ' A saída exibida foi limitada.';
++            finishExecution(job, status, job.kind === 'sql');
++          }
++        }
++
++        runCode.addEventListener('click', async () => {
++          if (runCode.getAttribute('aria-disabled') === 'true') return;
++          const job = { kind: receivedLanguage, code: content, controller: new AbortController() };
++          running = job;
++          executionPanel.hidden = false;
++          executionOutput.hidden = true;
++          executionOutput.textContent = '';
++          executionTables.replaceChildren();
++          refreshExecutionControls();
++          try {
++            if (job.kind === 'sql' && sqlWorker) {
++              job.worker = sqlWorker;
++              sendCode(job);
++              return;
++            }
++            executionStatus.textContent = 'Carregando ' + languageLabel(job.kind) + '…';
++            job.timer = window.setTimeout(
++              () => finishExecution(job, 'Tempo limite ao carregar o ambiente.'),
++              45000,
++            );
++            const files = await Promise.all(
++              runtimeAssets[job.kind].map(async (name) => {
++                const response = await fetch(runtimePath + name, {
++                  signal: job.controller.signal,
++                  redirect: 'error',
++                });
++                if (!response.ok) throw new Error('O ambiente de execução está indisponível.');
++                return [name, await response.blob()];
++              }),
++            );
++            if (running !== job) return;
++            const worker = new Worker(runtimePath + 'worker.js');
++            job.worker = worker;
++            worker.onmessage = ({ data }) => handleExecutionMessage(worker, data);
++            worker.onerror = () => {
++              if (running?.worker === worker)
++                finishExecution(running, 'Falha no ambiente de execução.');
++              else if (sqlWorker === worker) {
++                worker.terminate();
++                sqlWorker = null;
++              }
++            };
++            worker.postMessage({
++              type: 'init',
++              language: job.kind,
++              files: Object.fromEntries(files),
++            });
++          } catch (_) {
++            finishExecution(job, 'Não foi possível iniciar a execução.');
++          }
++        });
++        stopCode.addEventListener('click', () => {
++          if (running) interruptExecution(running, 'Execução interrompida.');
++        });
++
+         function updatePauseButtonLabel() {
+           pauseBtn.setAttribute('aria-pressed', String(updatesPaused));
+           if (!updatesPaused) {
+@@ -1225,6 +1436,7 @@
+           content = pad.content;
+           if (typeof pad.languageId === 'string') updateLanguage(pad.languageId);
+           else render();
++          refreshExecutionControls();
+           lastUpdated = Date.now();
+           updatedAt.textContent =
+             'Atualizado às ' +
+@@ -1576,6 +1788,7 @@
+         applyFontSize(currentFontSize);
+         applyWrap(wrapEnabled);
+         updatePauseButtonLabel();
++        refreshExecutionControls();
+         const displayPath = '/' + (path || 'LivePad');
+         title.textContent = displayPath;
+         editorPath.textContent = displayPath;
+diff --git a/server/.dockerignore b/server/.dockerignore
+new file mode 100644
+index 0000000..ef67429
+--- /dev/null
++++ b/server/.dockerignore
+@@ -0,0 +1,2 @@
++execution/node_modules
++execution/assets
+diff --git a/server/execution/.gitignore b/server/execution/.gitignore
+new file mode 100644
+index 0000000..7cf58ac
+--- /dev/null
++++ b/server/execution/.gitignore
+@@ -0,0 +1 @@
++/assets/
+diff --git a/server/execution/install-assets.sh b/server/execution/install-assets.sh
+new file mode 100644
+index 0000000..9fa82cb
+--- /dev/null
++++ b/server/execution/install-assets.sh
+@@ -0,0 +1,13 @@
++#!/bin/sh
++set -eu
++
++cd "$(dirname "$0")"
++npm ci --ignore-scripts --no-audit --no-fund
++mkdir -p assets
++for file in pyodide.js pyodide.asm.js pyodide.asm.wasm pyodide-lock.json python_stdlib.zip; do
++  cp "node_modules/pyodide/$file" assets/
++done
++for file in sql-wasm.js sql-wasm.wasm; do
++  cp "node_modules/sql.js/dist/$file" assets/
++done
++chmod 644 assets/*
+diff --git a/server/execution/package-lock.json b/server/execution/package-lock.json
+new file mode 100644
+index 0000000..c1569d8
+--- /dev/null
++++ b/server/execution/package-lock.json
+@@ -0,0 +1,60 @@
++{
++  "name": "livepad-execution-assets",
++  "lockfileVersion": 3,
++  "requires": true,
++  "packages": {
++    "": {
++      "name": "livepad-execution-assets",
++      "dependencies": {
++        "pyodide": "0.29.4",
++        "sql.js": "1.14.1"
++      }
++    },
++    "node_modules/@types/emscripten": {
++      "version": "1.41.6",
++      "resolved": "https://registry.npmjs.org/@types/emscripten/-/emscripten-1.41.6.tgz",
++      "integrity": "sha512-uN+9i8bFT5CUcZfyIEYDrSueACEyKGbUs5kC/72DGlZZoinh84sJfVV0i8UOJD1asdzkvLPBRrKs41kZ8MdEXg==",
++      "license": "MIT"
++    },
++    "node_modules/pyodide": {
++      "version": "0.29.4",
++      "resolved": "https://registry.npmjs.org/pyodide/-/pyodide-0.29.4.tgz",
++      "integrity": "sha512-tCseTsqU3kSxZIjkue5zXxTMNEwrKZwOIIEQRBA/VzHxFN1hoCxe4w41phfCdHd9it9RcCNQb5K/Re0InqMgvA==",
++      "license": "MPL-2.0",
++      "dependencies": {
++        "@types/emscripten": "^1.41.4",
++        "ws": "^8.5.0"
++      },
++      "engines": {
++        "node": ">=18.0.0"
++      }
++    },
++    "node_modules/sql.js": {
++      "version": "1.14.1",
++      "resolved": "https://registry.npmjs.org/sql.js/-/sql.js-1.14.1.tgz",
++      "integrity": "sha512-gcj8zBWU5cFsi9WUP+4bFNXAyF1iRpA3LLyS/DP5xlrNzGmPIizUeBggKa8DbDwdqaKwUcTEnChtd2grWo/x/A==",
++      "license": "MIT"
++    },
++    "node_modules/ws": {
++      "version": "8.23.2",
++      "resolved": "https://registry.npmjs.org/ws/-/ws-8.23.2.tgz",
++      "integrity": "sha512-k8Zc7HsqpROHbKpQHKLrwhmxCjtQjinQaM0+9KTmMvwl+kKvLKS3DZWvJYcBVcc1bRX0lo9T0zgVwmmclQ9V7g==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=10.0.0"
++      },
++      "peerDependencies": {
++        "bufferutil": "^4.0.1",
++        "utf-8-validate": ">=5.0.2"
++      },
++      "peerDependenciesMeta": {
++        "bufferutil": {
++          "optional": true
++        },
++        "utf-8-validate": {
++          "optional": true
++        }
++      }
++    }
++  }
++}
+diff --git a/server/execution/package.json b/server/execution/package.json
+new file mode 100644
+index 0000000..e7fe68a
+--- /dev/null
++++ b/server/execution/package.json
+@@ -0,0 +1,8 @@
++{
++  "name": "livepad-execution-assets",
++  "private": true,
++  "dependencies": {
++    "pyodide": "0.29.4",
++    "sql.js": "1.14.1"
++  }
++}
+diff --git a/server/internal/httpapi/execution.go b/server/internal/httpapi/execution.go
+new file mode 100644
+index 0000000..247eb45
+--- /dev/null
++++ b/server/internal/httpapi/execution.go
+@@ -0,0 +1,72 @@
++package httpapi
++
++import (
++	"io"
++	"net/http"
++	"strings"
++)
++
++const executionPath = "/assets/execution/"
++
++func (s *Server) serveExecution(w http.ResponseWriter, r *http.Request) {
++	if s.executionAssets == nil {
++		http.NotFound(w, r)
++		return
++	}
++	if r.Method != http.MethodGet && r.Method != http.MethodHead {
++		w.Header().Set("Allow", "GET, HEAD")
++		writeError(w, http.StatusMethodNotAllowed, "method_not_allowed")
++		return
++	}
++
++	name := strings.TrimPrefix(r.URL.Path, executionPath)
++	if name == "worker.js" {
++		data, err := webFiles.ReadFile("web/execution-worker.js")
++		if err != nil {
++			writeError(w, http.StatusInternalServerError, "internal_error")
++			return
++		}
++		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
++		w.Header().Set("Cache-Control", "no-store")
++		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src blob: 'wasm-unsafe-eval'; connect-src 'none'; worker-src 'none'")
++		if r.Method == http.MethodGet {
++			_, _ = w.Write(data)
++		}
++		return
++	}
++
++	var contentType string
++	switch name {
++	case "pyodide.js", "pyodide.asm.js", "sql-wasm.js":
++		contentType = "application/octet-stream"
++	case "pyodide.asm.wasm", "sql-wasm.wasm":
++		contentType = "application/wasm"
++	case "pyodide-lock.json":
++		contentType = "application/json"
++	case "python_stdlib.zip":
++		contentType = "application/zip"
++	default:
++		http.NotFound(w, r)
++		return
++	}
++	asset, err := s.executionAssets.Open(name)
++	if err != nil {
++		http.NotFound(w, r)
++		return
++	}
++	defer asset.Close()
++	reader, ok := asset.(io.ReadSeeker)
++	if !ok {
++		writeError(w, http.StatusInternalServerError, "internal_error")
++		return
++	}
++	info, err := asset.Stat()
++	if err != nil {
++		writeError(w, http.StatusInternalServerError, "internal_error")
++		return
++	}
++	w.Header().Set("Content-Type", contentType)
++	w.Header().Set("Cache-Control", "public, no-cache")
++	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
++	http.ServeContent(w, r, name, info.ModTime(), reader)
++}
+diff --git a/server/internal/httpapi/web/execution-worker.js b/server/internal/httpapi/web/execution-worker.js
+new file mode 100644
+index 0000000..86ca4c6
+--- /dev/null
++++ b/server/internal/httpapi/web/execution-worker.js
+@@ -0,0 +1,157 @@
++/* global self, URL, Blob, Response, TextDecoder */
++
++const outputLimit = 16000;
++const resultLimit = 5;
++const rowLimit = 100;
++const columnLimit = 30;
++const cellLimit = 400;
++const tableTextLimit = 96000;
++const send = self.postMessage.bind(self);
++let language;
++let database;
++let python;
++let flushPython;
++const stdoutDecoder = new TextDecoder();
++const stderrDecoder = new TextDecoder();
++let output = '';
++let truncated = false;
++
++function importRuntime(...sources) {
++  const urls = sources.map((source) =>
++    URL.createObjectURL(new Blob([source], { type: 'text/javascript' })),
++  );
++  try {
++    self.importScripts(...urls);
++  } finally {
++    urls.forEach((url) => URL.revokeObjectURL(url));
++  }
++}
++
++async function preparePython(files) {
++  importRuntime(files['pyodide.js'], files['pyodide.asm.js']);
++  const base = new URL('./', self.location.href);
++  const stdlib = new URL('python_stdlib.zip', base).href;
++  const wasm = new URL('pyodide.asm.wasm', base).href;
++  const fetch = self.fetch;
++  // Feed the loader from bytes delivered by the page. The worker CSP denies network access.
++  self.fetch = async (url) => {
++    if (String(url) === wasm) return new Response(files['pyodide.asm.wasm']);
++    if (String(url) === stdlib) return new Response(files['python_stdlib.zip']);
++    throw new Error('Acesso à rede indisponível.');
++  };
++  try {
++    const runtime = await self.loadPyodide({
++      indexURL: base.href,
++      lockFileContents: await files['pyodide-lock.json'].text(),
++      jsglobals: Object.create(null),
++      enableRunUntilComplete: false,
++      stdin: () => null,
++    });
++    runtime.setStdout({ write: captureStream(stdoutDecoder) });
++    runtime.setStderr({ write: captureStream(stderrDecoder) });
++    flushPython = runtime.runPython(
++      'lambda out=__import__("sys").stdout, err=__import__("sys").stderr: (out.flush() or err.flush())',
++    );
++    return runtime;
++  } finally {
++    self.fetch = fetch;
++  }
++}
++
++async function prepare(kind, files) {
++  language = kind;
++  if (kind === 'python') {
++    python = await preparePython(files);
++  } else {
++    importRuntime(files['sql-wasm.js']);
++    const sql = await self.initSqlJs({ wasmBinary: await files['sql-wasm.wasm'].arrayBuffer() });
++    database = new sql.Database();
++  }
++}
++
++function appendOutput(text) {
++  const remaining = outputLimit - output.length;
++  if (text.length > remaining) truncated = true;
++  if (remaining > 0) output += text.slice(0, remaining);
++}
++
++function captureStream(decoder) {
++  return (bytes) => {
++    const limit = (outputLimit - output.length) * 4;
++    if (bytes.length > limit) truncated = true;
++    if (limit > 0) appendOutput(decoder.decode(bytes.subarray(0, limit), { stream: true }));
++    return bytes.length;
++  };
++}
++
++function runPython(code) {
++  try {
++    python.runPython(code)?.destroy?.();
++  } finally {
++    flushPython();
++    appendOutput(stdoutDecoder.decode());
++    appendOutput(stderrDecoder.decode());
++  }
++}
++
++function cellText(value) {
++  if (value === null) return 'NULL';
++  if (ArrayBuffer.isView(value)) return 'BLOB (' + value.byteLength + ' bytes)';
++  const text = String(value);
++  if (text.length <= cellLimit) return text;
++  truncated = true;
++  return text.slice(0, cellLimit) + '…';
++}
++
++function runSql(code, tables) {
++  let remaining = tableTextLimit;
++  for (const statement of database.iterateStatements(code)) {
++    const names = statement.getColumnNames();
++    const table = { columns: names.slice(0, columnLimit).map(cellText), rows: [] };
++    const show = names.length > 0 && tables.length < resultLimit;
++    if (show) tables.push(table);
++    else if (names.length) truncated = true;
++    if (names.length > columnLimit) truncated = true;
++
++    try {
++      while (statement.step()) {
++        if (!show || table.rows.length >= rowLimit || remaining <= 0) {
++          truncated = true;
++          continue;
++        }
++        const values = statement.get(null, { useBigInt: true });
++        const row = values.slice(0, columnLimit).map(cellText);
++        remaining -= row.reduce((total, value) => total + value.length, 0);
++        table.rows.push(row);
++      }
++    } catch (error) {
++      statement.free();
++      throw error;
++    }
++  }
++}
++
++self.onmessage = async ({ data }) => {
++  if (data.type === 'init') {
++    try {
++      await prepare(data.language, data.files);
++      send({ type: 'ready' });
++    } catch (error) {
++      send({ type: 'unavailable', error: String(error).slice(0, outputLimit) });
++    }
++    return;
++  }
++  if (data.type !== 'run') return;
++
++  output = '';
++  truncated = false;
++  const tables = [];
++  let error = '';
++  try {
++    if (language === 'sql') runSql(data.code, tables);
++    else runPython(data.code);
++  } catch (cause) {
++    error = String(cause).slice(0, outputLimit);
++  }
++  send({ type: 'result', output, tables, error, truncated });
++};

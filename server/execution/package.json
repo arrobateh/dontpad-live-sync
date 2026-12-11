@@ -1,0 +1,8 @@
+{
+  "name": "livepad-execution-assets",
+  "private": true,
+  "dependencies": {
+    "pyodide": "0.29.4",
+    "sql.js": "1.14.1"
+  }
+}

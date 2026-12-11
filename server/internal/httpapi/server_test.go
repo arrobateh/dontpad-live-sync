@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/arrobateh/dontpad-live-sync/server/internal/pad"
@@ -307,6 +308,9 @@ func TestPageHTMLHasCSPAndRoot(t *testing.T) {
 	if response.StatusCode != http.StatusOK || !strings.Contains(body, `id="codeLines"`) || !strings.Contains(body, "textContent") {
 		t.Fatal("pad route should serve the read-only HTML page")
 	}
+	if !strings.Contains(body, `data-execution="false"`) {
+		t.Fatal("pad execution should be disabled without runtime assets")
+	}
 	if !strings.Contains(body, "copyWithTextarea") || !strings.Contains(body, "copy-buffer") {
 		t.Fatal("pad HTML should include the CSP-safe clipboard copy fallback")
 	}
@@ -339,4 +343,38 @@ func TestRootBodyLimit(t *testing.T) {
 		t.Fatalf("body over JSON allowance status = %d", response.StatusCode)
 	}
 	readBody(t, response)
+}
+
+func TestExecutionAssetsAndWorkerPolicy(t *testing.T) {
+	fixture := newTestServerWithConfig(t, pad.StoreOptions{}, Config{
+		ExecutionAssets: fstest.MapFS{
+			"sql-wasm.wasm": {Data: []byte("wasm bytes")},
+			"hidden.txt":    {Data: []byte("unlisted")},
+		},
+	})
+	url := fixture.server.URL
+	page := request(t, http.MethodGet, url+"/lesson", "", nil)
+	if !strings.Contains(string(readBody(t, page)), `data-execution="true"`) {
+		t.Fatal("pad execution should be enabled when runtime assets are configured")
+	}
+	if csp := page.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "worker-src 'self'") || strings.Contains(csp, "wasm-unsafe-eval") {
+		t.Fatalf("unexpected pad policy: %s", csp)
+	}
+
+	worker := request(t, http.MethodGet, url+executionPath+"worker.js", "", nil)
+	body := readBody(t, worker)
+	policy := worker.Header.Get("Content-Security-Policy")
+	if worker.StatusCode != http.StatusOK || len(body) == 0 || !strings.Contains(policy, "connect-src 'none'") || !strings.Contains(policy, "worker-src 'none'") || !strings.Contains(policy, "'wasm-unsafe-eval'") || strings.Contains(policy, "'unsafe-eval'") {
+		t.Fatalf("unexpected worker response: %d, policy %s", worker.StatusCode, policy)
+	}
+
+	runtime := request(t, http.MethodGet, url+executionPath+"sql-wasm.wasm", "", nil)
+	if runtime.StatusCode != http.StatusOK || runtime.Header.Get("Content-Type") != "application/wasm" || string(readBody(t, runtime)) != "wasm bytes" {
+		t.Fatal("configured runtime artifact should be served with its explicit MIME type")
+	}
+	unlisted := request(t, http.MethodGet, url+executionPath+"hidden.txt", "", nil)
+	readBody(t, unlisted)
+	if unlisted.StatusCode != http.StatusNotFound {
+		t.Fatal("unlisted files must not be served")
+	}
 }
